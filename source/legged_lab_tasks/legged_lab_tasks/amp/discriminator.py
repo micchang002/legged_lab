@@ -2,81 +2,21 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""AMP motion features and discriminator ported from ``WM_loco/wmp_go2/motion.py``.
+"""AMP discriminators, ported from ``WM_loco/wmp_go2/motion.py``.
 
-The default clips are Go2 motions generated in MuJoCo by WM_loco
-(scripts/generate_mujoco_gaits.py, Kp 40 / Kd 1 joint PD): 0.5 m gap hops, 0.45 m
-climb hops, flat trot and stair trot, stored in FR, FL, RR, RL order with JointNames.
-AMP uses joint angles and body/joint velocities; it excludes foot positions and root height.
+- :class:`WMPAMP`: least-squares discriminator over normalized transitions, with policy replay and an optional shared
+  PPO optimizer.
+- :class:`ConditionalAMP`: the same discriminator, also given the one-hot motion class of each transition, so that
+  e.g. a gap crossing is judged against the gap clips and a stair climb against the stair clips.
+
 This module has no simulator dependencies.
 """
 
-import json
-import math
-from pathlib import Path
-
 import torch
 from torch import nn
+from torch.nn import functional as F
 
-MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
-
-
-def motion_observation(data, joint_ids):
-    """30 values: absolute joint angles, body linear/angular velocity, joint velocity."""
-    return torch.cat(
-        (data.joint_pos[:, joint_ids], data.root_lin_vel_b, data.root_ang_vel_b, data.joint_vel[:, joint_ids]), -1
-    )
-
-
-class MotionLibrary:
-    """Weighted, linearly interpolated transitions at the environment's control interval."""
-
-    obs_dim = 30
-
-    def __init__(self, directory, device, dt=0.02, joint_names=MOTION_JOINTS):
-        if not math.isfinite(dt) or dt <= 0:
-            raise ValueError("AMP control interval must be positive and finite")
-        self.dt, self.device = dt, device
-        self.clips, self.durations, weights = [], [], []
-        self.paths = sorted(Path(directory).expanduser().glob("*.txt"))
-        if not self.paths:
-            raise ValueError(f"No AMP .txt motions found in {directory}")
-        for path in self.paths:
-            data = json.loads(path.read_text())
-            frames = torch.tensor(data["Frames"], device=device, dtype=torch.float32)
-            if frames.ndim != 2 or frames.shape[1] < 49 or not torch.isfinite(frames).all():
-                raise ValueError(f"Invalid AMP frames: {path}")
-            if "JointNames" in data and data["JointNames"] != list(joint_names):
-                raise ValueError(f"AMP joint order must be {list(joint_names)}: {path}")
-            frame_dt, weight = float(data["FrameDuration"]), float(data["MotionWeight"])
-            if not math.isfinite(frame_dt) or frame_dt <= 0 or (len(frames) - 1) * frame_dt <= dt:
-                raise ValueError(f"Invalid duration or motion too short: {path}")
-            if not math.isfinite(weight) or weight < 0:
-                raise ValueError(f"Invalid MotionWeight: {path}")
-            self.clips.append(torch.cat((frames[:, 7:19], frames[:, 31:49]), -1))
-            self.durations.append(frame_dt)
-            weights.append(weight)
-        if sum(weights) <= 0:
-            raise ValueError("At least one AMP motion must have positive weight")
-        self.weights = torch.tensor(weights, device=device, dtype=torch.float32)
-
-    def sample(self, count, clip_ids=None):
-        """``count`` transitions from weighted random clips, or from the given ``clip_ids`` (one per transition)."""
-        if clip_ids is None:
-            clip_ids = torch.multinomial(self.weights, count, replacement=True)
-        result = torch.empty(count, 2 * self.obs_dim, device=self.device)
-        for i, (frames, dt) in enumerate(zip(self.clips, self.durations)):
-            mask = clip_ids == i
-            n = int(mask.sum())
-            t = torch.rand(n, device=self.device) * ((len(frames) - 1) * dt - self.dt)
-            pair = []
-            for offset in (0, self.dt):
-                index = (t + offset) / dt
-                lo = index.long().clamp(max=len(frames) - 2)
-                blend = (index - lo).unsqueeze(-1)
-                pair.append(torch.lerp(frames[lo], frames[lo + 1], blend))
-            result[mask] = torch.cat(pair, -1)
-        return result
+from .motion import CSVMotionLibrary
 
 
 class RunningMoments(nn.Module):
@@ -114,7 +54,7 @@ class WMPAMP:
         self.dim = motion.obs_dim
         layers = []
         input_dim = 2 * self.dim + self.cond_dim
-        for hidden_dim in cfg.get("discriminator_hidden_dims", [1024, 512]):
+        for hidden_dim in cfg["discriminator_hidden_dims"]:
             layers.extend((nn.Linear(input_dim, hidden_dim), nn.ReLU()))
             input_dim = hidden_dim
         layers.append(nn.Linear(input_dim, 1))
@@ -165,7 +105,7 @@ class WMPAMP:
         return loss, {"amp_discriminator": loss.item(), "amp_gradient_penalty": penalty.item()}
 
     def update(self, pairs):
-        """Perform the standalone AMP update used by the default Go2 configuration."""
+        """Perform the standalone AMP update (used when the discriminator has its own optimizer)."""
         if self.shared_optimizer:
             raise RuntimeError("Shared AMP must be updated inside the PPO optimizer step")
         self.store_transitions(pairs)
@@ -192,3 +132,88 @@ class WMPAMP:
         if load_optimizer and not self.shared_optimizer:
             self.optimizer.load_state_dict(state["optimizer"])
         self.pos = self.size = 0
+
+
+class ConditionalAMP(WMPAMP):
+    """:class:`WMPAMP` whose discriminator also sees the one-hot motion class of each transition.
+
+    Expert transitions are labelled with the class of their clip, policy transitions with the class of the robot's
+    terrain. Each discriminator batch draws expert transitions with the same class mix as the policy batch. The one-hot
+    is appended after the (normalized) transition and is not normalized. The gradient penalty is taken w.r.t. the
+    transition only.
+    """
+
+    def __init__(self, motion: CSVMotionLibrary, cfg, device, optimizer=None):
+        self.cond_dim = motion.num_classes
+        super().__init__(motion, cfg, device, optimizer)
+        self.class_names = motion.class_names
+        self.replay_class = torch.zeros(cfg["replay_size"], dtype=torch.long, device=device)
+        self._class_reward_sum = torch.zeros(self.cond_dim, device=device)
+        self._class_count = torch.zeros(self.cond_dim, device=device)
+
+    def _score(self, normalized_pairs, class_ids):
+        one_hot = F.one_hot(class_ids, self.cond_dim).to(normalized_pairs.dtype)
+        return self.net(torch.cat((normalized_pairs, one_hot), -1))
+
+    @torch.no_grad()
+    def reward(self, pairs, class_ids):
+        score = self._score(self.normalized(pairs), class_ids).squeeze(-1)
+        style = self.cfg["coefficient"] * self.motion.dt * (1 - 0.25 * (score - 1).square()).clamp_min(0)
+        self._class_reward_sum.index_add_(0, class_ids, style)
+        self._class_count.index_add_(0, class_ids, torch.ones_like(style))
+        return style
+
+    def pop_class_rewards(self):
+        """Mean style reward per motion class since the last call (classes without robots are left out)."""
+        metrics = {
+            f"amp_reward_{name}": (self._class_reward_sum[i] / self._class_count[i]).item()
+            for i, name in enumerate(self.class_names)
+            if self._class_count[i] > 0
+        }
+        self._class_reward_sum.zero_()
+        self._class_count.zero_()
+        return metrics
+
+    def store_transitions(self, pairs, class_ids):
+        pairs, class_ids = pairs.detach(), class_ids.detach()
+        if len(pairs) > len(self.replay):
+            pairs, class_ids = pairs[-len(self.replay) :], class_ids[-len(self.replay) :]
+        ids = (self.pos + torch.arange(len(pairs), device=pairs.device)) % len(self.replay)
+        self.replay[ids] = pairs
+        self.replay_class[ids] = class_ids
+        self.pos = (self.pos + len(pairs)) % len(self.replay)
+        self.size = min(self.size + len(pairs), len(self.replay))
+
+    def compute_loss(self):
+        """Discriminator loss on a replay batch and an expert batch with the same class mix."""
+        n = min(self.cfg["batch_size"], self.size)
+        ids = torch.randint(self.size, (n,), device=self.replay.device)
+        policy, class_ids = self.replay[ids], self.replay_class[ids]
+        expert = self.motion.sample(n, class_ids)
+        self.norm.update(torch.cat((expert, policy), 0).reshape(-1, self.dim))
+        expert = self.normalized(expert).detach().requires_grad_(True)
+        pred_expert = self._score(expert, class_ids)
+        pred_policy = self._score(self.normalized(policy), class_ids)
+        grad = torch.autograd.grad(pred_expert.sum(), expert, create_graph=True)[0]
+        penalty = self.cfg["gradient_penalty"] * grad.square().sum(-1).mean()
+        loss = 0.5 * ((pred_expert - 1).square().mean() + (pred_policy + 1).square().mean()) + penalty
+        return loss, {"amp_discriminator": loss.item(), "amp_gradient_penalty": penalty.item()}
+
+    def update(self, pairs, class_ids):
+        if self.shared_optimizer:
+            raise RuntimeError("Shared AMP must be updated inside the PPO optimizer step")
+        self.store_transitions(pairs, class_ids)
+        loss, metrics = self.compute_loss()
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
+        return metrics
+
+    def state_dict(self):
+        return {**super().state_dict(), "class_names": list(self.class_names)}
+
+    def load_state_dict(self, state, *, load_optimizer=True, strict=True):
+        saved = state.get("class_names")
+        if saved is not None and list(saved) != list(self.class_names):
+            raise ValueError(f"Checkpoint AMP motion classes {saved} differ from the configured {self.class_names}")
+        super().load_state_dict(state, load_optimizer=load_optimizer, strict=strict)

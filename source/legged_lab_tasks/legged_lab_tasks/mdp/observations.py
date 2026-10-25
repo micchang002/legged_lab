@@ -3,24 +3,22 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Observation functions for the Go2 Hybrid Internal Model (HIM) environment.
+"""Observation terms shared by the locomotion tasks.
 
-HIM consumes a *stacked history* of a single fixed-layout "one-step" observation. To obtain per-timestep history blocks
-(``[o_{t-H+1}, ..., o_t]``) rather than per-term history, the whole one-step observation is produced by a single
-observation term (:func:`one_step_obs`) that is then given a group-level ``history_length``. The most recent one-step
-observation is therefore the last ``45`` entries of the flattened history.
-
-The 45-d one-step observation layout is::
+:func:`one_step_obs` is the HIM one-step observation of the quadruped (12-joint) tasks. HIM consumes a *stacked history*
+of a single fixed-layout "one-step" observation. To obtain per-timestep history blocks (``[o_{t-H+1}, ..., o_t]``)
+rather than per-term history, the whole one-step observation is produced by a single observation term that is then
+given a group-level ``history_length``. The most recent one-step observation is therefore the last ``45`` entries of
+the flattened history. The 45-d layout is::
 
     [ base_ang_vel(3), projected_gravity(3), velocity_commands(3),
       joint_pos_rel(12), joint_vel_rel(12), last_action(12) ]
 
-Note that the (privileged) base *linear* velocity is intentionally excluded from the one-step observation: the HIM
-estimator reconstructs it from the observation history. The critic observation prepends the true base linear velocity
-so the estimator can be supervised (see ``rough_env_cfg.py``).
+The (privileged) base *linear* velocity is intentionally excluded: the HIM estimator reconstructs it from the
+observation history. The critic observation prepends the true base linear velocity so the estimator can be supervised.
 
-:class:`DepthImage` provides the RENet-style depth observation: the last two frames of a ray-cast RealSense depth
-camera, post-processed (range clip, noise, edge crop, resize) the same way the real images must be at deployment.
+:class:`DepthImage` provides the RENet-style depth observation: the last frames of a ray-cast RealSense depth camera,
+post-processed (range clip, noise, edge crop, resize) the same way the real images must be at deployment.
 """
 
 from __future__ import annotations

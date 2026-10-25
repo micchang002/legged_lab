@@ -49,13 +49,14 @@ Tested on Ubuntu with an RTX 3090 (driver 580).
 | Package (`tasks/manager_based/locomotion/`) | Task IDs (each also has a `-Play-v0` variant) | Iterations |
 | --- | --- | --- |
 | `go2_him` | `Isaac-Velocity-Rough-Unitree-Go2-HIM-v0` | 15000 |
-| `a1_him` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` | 15000 |
+| `a1_parkour` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` | 15000 |
 | `go1_him` | `Isaac-Velocity-Rough-Unitree-Go1-HIM-v0` | 5000 |
 | `h2_him` | `Isaac-Velocity-Rough-Unitree-H2-HIM-v0`, `Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0` | 5000 |
 | | `Isaac-Velocity-Flat-Unitree-H2-HIM-v0` | 1500 |
 | `h2_track` | `Isaac-Tracking-Flat-Unitree-H2-FlashStep-v0`, `Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-v0` | 10000 |
 
-`a1_him` and `h2_him` build on `go2_him`, and `h2_track` builds on `h2_him`.
+Go2, A1 and the H2 tasks train with AMP: Go2 / A1 with `AMPHIMPPO`, the H2 tasks with `ConditionalAMPHIMPPO`
+(discriminator conditioned on each robot's motion class); Go1 trains with plain `HIMPPO`.
 
 ## Training and evaluation
 
@@ -88,12 +89,25 @@ scripts/tools/           h2_csv_to_npz.py (H2 tracking reference .npz)
 scripts/demos/           replay_h2_reference_motion.py
 source/rsl_rl/           rsl_rl with the HIM / AMP algorithms (see below)
 source/legged_lab_tasks/
-  legged_lab_tasks/assets/                     H2_CFG
-  legged_lab_tasks/data/                       robot USD and reference motions (sources and licenses in its README)
-  legged_lab_tasks/tasks/manager_based/locomotion/<task>/
+  legged_lab_tasks/
+    amp/                 AMP: reference motion libraries, discriminators, AMPEnv / ConditionalAMPEnv
+    rl/                  AMPHIMPPO / ConditionalAMPHIMPPO and the HIM actor + AMP runner configs
+    mdp/                 Isaac Lab velocity terms + the terms used by several tasks (rewards, depth camera, ...)
+    terrains/            WMP a1_amp terrain curriculum (Go2, A1) and its height-field helpers
+    assets/              H2_CFG
+    data/                robot USD and reference motions (sources and licenses in its README)
+    tasks/manager_based/locomotion/<task>/
+      __init__.py        Gym registration
+      *_env_cfg.py       environment config, plus the task's joint sets and reference clips
+      agents/            RSL-RL runner config
+      mdp/               task-specific terms, re-exporting the shared ones it uses (Go2 and A1 have none
+                         and use legged_lab_tasks.mdp directly)
   test/
 logs/rsl_rl/<experiment>/                      training runs (git-ignored)
 ```
+
+Shared code lives in the package-level modules above, and each task's configuration is written out in full. The
+only task-to-task import is `h2_track` reusing the `h2_him` actor settings and observation-noise scales.
 
 ## rsl_rl
 

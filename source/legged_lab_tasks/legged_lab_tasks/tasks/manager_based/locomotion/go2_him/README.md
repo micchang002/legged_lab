@@ -9,7 +9,7 @@ python scripts/rsl_rl/train.py \
   --task Isaac-Velocity-Rough-Unitree-Go2-HIM-v0 --num_envs 128 --headless
 ```
 
-AMP defaults match `WM_loco/wmp_go2/motion.py` and `configs/go2.yaml`:
+AMP settings (`amp_cfg` in `agents/rsl_rl_him_cfg.py`) match `WM_loco/wmp_go2/motion.py` and `configs/go2.yaml`:
 
 - Reference directory: `legged_lab_tasks/data/motions/go2_him` (`DEFAULT_MOTION_DIR` in `agents/rsl_rl_him_cfg.py`).
   It holds Go2 motions generated in MuJoCo by WM_loco. The generator ran a joint PD
@@ -70,7 +70,7 @@ observations; AMP inputs do not become actor or critic inputs.
 The default clips are Go2 motions; see `WM_loco/docs/parkour_motions.md`.
 Do not point `motion_dir` at WMP's original A1 clips: they store legs in FL, FR, RL, RR
 order and would be read with left and right swapped. Those clips are used by the A1 variant
-(`Isaac-Velocity-Rough-Unitree-A1-HIM-v0`, `locomotion/a1_him`), which sets `amp_motion_joints` to that
+(`Isaac-Velocity-Rough-Unitree-A1-HIM-v0`, `locomotion/a1_parkour`), which sets `amp_motion_joints` to that
 order. Foot positions and root
 heights are excluded from the discriminator.
 

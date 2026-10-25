@@ -14,7 +14,9 @@
   the privileged anchor / body poses.
 - **Rewards**: BeyondMimic tracking kernels (global anchor, relative body pose, body velocities) plus joint-position
   and foot-contact matching, with light regularization. The AMP style reward over the same 21 joints is added by
-  ``H2AMPHIMPPO``.
+  :class:`~legged_lab_tasks.rl.ConditionalAMPHIMPPO` with a single motion class (the tracked clip). It reads the raw
+  CSV: its features (joint angles, root-frame velocities) do not depend on the canonicalization or the ground offset
+  of the tracking reference.
 
 The policy controls 21 joints (legs, waist, shoulder pitch/roll, elbow); head, shoulder yaw and wrists are locked at 0.
 """
@@ -37,10 +39,56 @@ from isaaclab.utils import configclass
 from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 
+from legged_lab_tasks.data import DATA_DIR
+
 from . import mdp
-from .amp import TRACK_ACTION_JOINTS, TRACK_LOCKED_JOINTS, TRACK_MOTION_NAME, TRACK_MOTION_NPZ, clip_duration, clip_files
 
 from legged_lab_tasks.assets import H2_CFG  # isort: skip
+
+##
+# Joint sets and reference clips
+##
+
+TRACK_ACTION_JOINTS = [
+    *(f"{side}_{joint}_joint" for side in ("left", "right") for joint in (
+        "hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll",
+    )),
+    "waist_yaw_joint",
+    "waist_roll_joint",
+    "waist_pitch_joint",
+    *(f"{side}_{joint}_joint" for side in ("left", "right") for joint in ("shoulder_pitch", "shoulder_roll", "elbow")),
+]
+"""The 21 joints the policy controls, in action / observation / AMP order."""
+
+TRACK_LOCKED_JOINTS = ["head_.*_joint", ".*_shoulder_yaw_joint", ".*_wrist_.*_joint"]
+"""Joints locked at 0 (regex), in the environment and in the tracking reference."""
+
+TRACK_MOTION_DIR = str(DATA_DIR / "motions" / "h2_retarget")
+TRACK_MOTION_NAME = "flash_step"
+TRACK_MOTION_NPZ = f"{TRACK_MOTION_DIR}/{TRACK_MOTION_NAME}.npz"
+"""Tracking reference made from the CSV by ``scripts/tools/h2_csv_to_npz.py``."""
+
+TRACK_MOTION_FILES = {TRACK_MOTION_NAME: [f"{TRACK_MOTION_DIR}/{TRACK_MOTION_NAME}.csv"]}
+"""AMP reference clips (one class)."""
+
+TRACK_CSV_FPS = 30.0
+"""Frame rate of the soma-retargeter CSVs (that of the source BVH)."""
+
+
+def clip_files(name: str) -> tuple[str, dict[str, list[str]]]:
+    """Tracking reference (``.npz``) and AMP clips (one class, named after the clip) of the clip ``name``.
+
+    The ``.npz`` is made from ``<name>.csv`` by ``scripts/tools/h2_csv_to_npz.py``.
+    """
+    return f"{TRACK_MOTION_DIR}/{name}.npz", {name: [f"{TRACK_MOTION_DIR}/{name}.csv"]}
+
+
+def clip_duration(name: str) -> float:
+    """Clip length [s], from the number of CSV frames."""
+    with open(f"{TRACK_MOTION_DIR}/{name}.csv") as f:
+        frames = sum(1 for _ in f) - 1
+    return (frames - 1) / TRACK_CSV_FPS
+
 
 NUM_ONE_STEP_OBS = 6 + 3 * len(TRACK_ACTION_JOINTS)
 """One-step proprioception: 3 + 3 + 21 + 21 + 21 = 69."""
@@ -322,7 +370,7 @@ class H2TrackFlatEnvCfg(ManagerBasedRLEnvCfg):
     events: EventCfg = EventCfg()
 
     amp_motion_joints: list[str] = TRACK_ACTION_JOINTS
-    """Joint order of the AMP features (read by ``Go2HIMAMPEnv``)."""
+    """Joint order of the AMP features (read by :class:`~legged_lab_tasks.amp.AMPEnv`)."""
 
     amp_motion_classes: list[str] = [TRACK_MOTION_NAME]
     """Single AMP motion class; the runner's ``amp_cfg.motion_files`` gives its clip."""

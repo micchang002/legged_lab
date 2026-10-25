@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Termination functions for the Go2 HIM environment."""
+"""Termination functions shared by the locomotion tasks (WMP ``a1_amp`` failure rules)."""
 
 from __future__ import annotations
 

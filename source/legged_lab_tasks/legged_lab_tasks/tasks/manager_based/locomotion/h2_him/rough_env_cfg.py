@@ -12,8 +12,10 @@ This combines the two requested references:
   prepends the true base linear velocity for the estimator's supervision. The HIM actor/algorithm themselves live in
   ``rsl_rl`` (``HIMActor`` / ``HIMPPO``); see ``agents/rsl_rl_him_cfg.py``.
 - **AMP (like ``go2_him``)**: the training algorithm adds a learned motion-style reward from H2 reference clips
-  retargeted with soma-retargeter (configured in ``agents/rsl_rl_him_cfg.py``, clips read by ``amp.py``). The Gym
-  environment captures terminal motion states before reset.
+  retargeted with soma-retargeter (:data:`AMP_MOTION_FILES`, configured in ``agents/rsl_rl_him_cfg.py``). The
+  discriminator is conditioned on a motion class per robot, given by the robot's terrain (:data:`AMP_TERRAIN_CLASSES`).
+  The Gym environment (:class:`~legged_lab_tasks.amp.ConditionalAMPEnv`) captures terminal motion states before reset
+  and labels every robot with its motion class.
 - **Rewards**: H1-style humanoid terms (biped feet-air-time, feet-slide, joint-deviation posture penalties, ...),
   adapted to H2 joint/body names, with weights of shared active terms aligned to TienKung-Lab.
 
@@ -41,14 +43,9 @@ from isaaclab_tasks.manager_based.locomotion.velocity.velocity_env_cfg import (
     RewardsCfg,
 )
 
+from legged_lab_tasks.data import DATA_DIR
+
 from . import mdp
-from .amp import (
-    AMP_DEFAULT_CLASS,
-    AMP_MOTION_CLASSES,
-    AMP_MOTION_JOINTS,
-    AMP_TERRAIN_CLASSES,
-    H1_TERRAIN_MOTION_CLASSES,
-)
 from .terrains import wmp_go1_terrain_cfg
 
 ##
@@ -84,6 +81,62 @@ LOCKED_JOINT_NAMES = [
     ".*_shoulder_yaw_joint",
     ".*_wrist_.*_joint",
 ]
+
+
+##
+# AMP reference motions (soma-retargeter CSV clips)
+##
+
+AMP_MOTION_JOINTS = [
+    f"{side}_{joint}_joint"
+    for side in ("left", "right")
+    for joint in (
+        "hip_pitch",
+        "hip_roll",
+        "hip_yaw",
+        "knee",
+        "ankle_pitch",
+        "ankle_roll",
+        "shoulder_pitch",
+        "shoulder_roll",
+        "elbow",
+    )
+]
+"""The 18 actioned joints, in AMP feature order (``obs_dim = 2 * 18 + 6 = 42``). The waist, head, shoulder yaw and
+wrists are locked at 0, so they are left out."""
+
+AMP_MOTION_DIR = str(DATA_DIR / "motions" / "h2_retarget")
+AMP_MOTION_FILES = {
+    "walk_forward": [f"{AMP_MOTION_DIR}/walk_forward.csv"],
+    "stair_up": [f"{AMP_MOTION_DIR}/stair_up.csv"],
+    "cross_gap": [f"{AMP_MOTION_DIR}/cross_gap.csv"],
+}
+"""Reference clips per motion class. The key order is the one-hot order."""
+
+AMP_MOTION_CLASSES = list(AMP_MOTION_FILES)
+
+H1_TERRAIN_MOTION_CLASSES = ["walk_forward", "stair_up"]
+"""Motion classes (one-hot order) of the H1-terrain task: its terrain has no gaps, so ``cross_gap`` is left out."""
+
+AMP_TERRAIN_CLASSES = {
+    "rough_slope_up": "walk_forward",
+    "rough_slope_down": "walk_forward",
+    "stairs_up": "stair_up",
+    "stairs_down": "walk_forward",  # no stair-descent clip; plain walking is the closer style
+    "discrete": "walk_forward",
+    "gap": "cross_gap",
+    "continuous_gap": "cross_gap",
+    "bream": "cross_gap",
+    "stairs_cliff": "stair_up",
+    "stepping_one_bridge": "walk_forward",
+    "rough_flat": "walk_forward",
+}
+"""Motion class of each sub-terrain of ``terrains.py``. Terrains not listed use :data:`AMP_DEFAULT_CLASS`."""
+
+AMP_DEFAULT_CLASS = "walk_forward"
+"""Motion class of robots on unlisted terrains or without a terrain curriculum (e.g. the flat task)."""
+
+DEFAULT_MOTION_FPS = 30.0  # kimodo/outputs/h2_*.bvh: Frame Time 1/30 s
 
 
 ##
@@ -314,7 +367,7 @@ class H2HIMRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
     observations: H2HIMObservationsCfg = H2HIMObservationsCfg()
 
     amp_motion_joints: list[str] = AMP_MOTION_JOINTS
-    """Joint order of the AMP features; the environment reads AMP states in this order, see ``amp_env.py``."""
+    """Joint order of the AMP features; the environment reads AMP states in this order."""
 
     amp_motion_classes: list[str] = AMP_MOTION_CLASSES
     """AMP motion classes, in one-hot order. The runner's ``amp_cfg.motion_files`` must give clips for each."""
@@ -326,7 +379,7 @@ class H2HIMRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
     """Motion class of robots on unlisted terrains or without a terrain curriculum."""
 
     only_positive_rewards: bool = True
-    """Clip each step's summed task reward at zero, as WMP / Go2 HIM (applied in ``Go2HIMAMPEnv.step``; the AMP style
+    """Clip each step's summed task reward at zero, as WMP / Go2 HIM (applied in ``AMPEnv.step``; the AMP style
     reward is added afterwards by the algorithm)."""
 
     def __post_init__(self):

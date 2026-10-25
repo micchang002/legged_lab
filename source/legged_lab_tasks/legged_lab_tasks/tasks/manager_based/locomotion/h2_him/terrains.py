@@ -51,7 +51,7 @@ from isaaclab.terrains.height_field import HfTerrainBaseCfg
 from isaaclab.terrains.height_field.utils import convert_height_field_to_mesh
 from isaaclab.utils import configclass
 
-from ..go2_him.wmp_amp_terrains import _pyramid_sloped, _pyramid_stairs, _random_uniform
+from legged_lab_tasks.terrains.wmp_a1_amp import pyramid_sloped, pyramid_stairs, random_uniform
 
 TERRAIN_PROPORTIONS = {
     "rough_slope_up": 0.05,
@@ -252,10 +252,10 @@ def wmp_go1_terrain(difficulty: float, cfg: WMPGo1TerrainCfg) -> tuple[list[trim
 
     if cfg.kind in ("rough_slope_up", "rough_slope_down"):
         slope = 0.5 * d
-        _pyramid_sloped(hf, cfg, slope=-slope if cfg.kind == "rough_slope_up" else slope, platform_size=3.0)
+        pyramid_sloped(hf, cfg, slope=-slope if cfg.kind == "rough_slope_up" else slope, platform_size=3.0)
     elif cfg.kind in ("stairs_up", "stairs_down"):
-        _pyramid_stairs(hf, cfg, step_width=0.30 + random.random() * 0.04,
-                        step_height=-step_height if cfg.kind == "stairs_up" else step_height, platform_size=3.0)
+        pyramid_stairs(hf, cfg, step_width=0.30 + random.random() * 0.04,
+                       step_height=-step_height if cfg.kind == "stairs_up" else step_height, platform_size=3.0)
         noise = False
     elif cfg.kind == "discrete":
         _discrete_obstacles(hf, cfg, max_height=0.05 + 0.21 * d, min_size=1.0, max_size=2.0, num_rects=20,
@@ -277,7 +277,7 @@ def wmp_go1_terrain(difficulty: float, cfg: WMPGo1TerrainCfg) -> tuple[list[trim
     elif cfg.kind != "rough_flat":
         raise ValueError(f"Unknown WMP terrain kind: {cfg.kind}")
     if noise:
-        _random_uniform(hf, cfg)
+        random_uniform(hf, cfg)
 
     # one-pixel edge padding: the mesh spans exactly cfg.size
     heights = np.pad(hf, ((0, 1), (0, 1)), mode="edge")

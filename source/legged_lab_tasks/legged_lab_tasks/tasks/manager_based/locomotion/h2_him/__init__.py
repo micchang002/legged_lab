@@ -7,7 +7,8 @@
 
 Same HIM pipeline as the Go1 HIM task (``rsl_rl.models:HIMActor`` / ``rsl_rl.algorithms:HIMPPO``) applied to the H2
 humanoid, but with the Unitree H1 humanoid reward set instead of the Go1 quadruped rewards. Training adds the Go2 HIM
-AMP style reward, using H2 reference clips retargeted with soma-retargeter (see ``amp.py``).
+AMP style reward, using H2 reference clips retargeted with soma-retargeter (see ``AMP_MOTION_FILES`` in
+``rough_env_cfg.py``), with the discriminator conditioned on the motion class of each robot's terrain.
 """
 
 import gymnasium as gym
@@ -20,7 +21,7 @@ from . import agents
 
 gym.register(
     id="Isaac-Velocity-Rough-Unitree-H2-HIM-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:H2HIMRoughEnvCfg",
@@ -30,7 +31,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Rough-Unitree-H2-HIM-Play-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:H2HIMRoughEnvCfg_PLAY",
@@ -40,7 +41,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:H2HIMRoughH1TerrainEnvCfg",
@@ -50,7 +51,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-Play-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:H2HIMRoughH1TerrainEnvCfg_PLAY",
@@ -60,7 +61,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Flat-Unitree-H2-HIM-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.flat_env_cfg:H2HIMFlatEnvCfg",
@@ -70,7 +71,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Flat-Unitree-H2-HIM-Play-v0",
-    entry_point=f"{__name__}.amp_env:H2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.flat_env_cfg:H2HIMFlatEnvCfg_PLAY",

@@ -46,7 +46,7 @@ import isaaclab.sim as sim_utils
 from isaaclab.assets import Articulation
 
 from legged_lab_tasks.assets import H2_CFG  # isort: skip
-from legged_lab_tasks.tasks.manager_based.locomotion.h2_him.amp import AMP_MOTION_JOINTS  # isort: skip
+from legged_lab_tasks.tasks.manager_based.locomotion.h2_him.rough_env_cfg import AMP_MOTION_JOINTS  # isort: skip
 
 
 def load_motion(path, joint_names, replay_names):

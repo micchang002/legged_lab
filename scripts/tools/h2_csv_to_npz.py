@@ -57,7 +57,7 @@ from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
 from isaaclab.utils import configclass
 
 from legged_lab_tasks.assets import H2_CFG
-from legged_lab_tasks.tasks.manager_based.locomotion.h2_track.amp import TRACK_LOCKED_JOINTS
+from legged_lab_tasks.tasks.manager_based.locomotion.h2_track.track_env_cfg import TRACK_LOCKED_JOINTS
 
 FOOT_BODIES = ("left_ankle_pitch_link", "right_ankle_pitch_link")
 SOLE_CORNERS = {

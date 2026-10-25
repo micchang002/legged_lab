@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""RSL-RL runner configuration of the H2 tracking task: the H2 HIM actor (no depth) with ``H2AMPHIMPPO``.
+"""RSL-RL runner configuration of the H2 tracking task: the H2 HIM actor (no depth) with ``ConditionalAMPHIMPPO``.
 
 The actor's first group is the proprioceptive history (``num_one_step_obs = 69``) routed through the HIM estimator; the
 ``motion`` group (reference command) goes straight to the policy MLP. AMP uses the single tracked clip and acts as a
@@ -13,9 +13,10 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg
 
-from ...h2_him.agents.rsl_rl_him_cfg import H2AMPCfg, H2AMPHIMPPOCfg, HIMActorModelCfg, him_actor_kwargs
-from ..amp import TRACK_ACTION_JOINTS, TRACK_MOTION_FILES, clip_files
-from ..track_env_cfg import NUM_ONE_STEP_OBS
+from legged_lab_tasks.rl import ConditionalAMPCfg, ConditionalAMPHIMPPOCfg, HIMActorModelCfg
+
+from ...h2_him.agents.rsl_rl_him_cfg import him_actor_kwargs
+from ..track_env_cfg import NUM_ONE_STEP_OBS, TRACK_CSV_FPS, TRACK_MOTION_FILES, clip_files
 
 
 @configclass
@@ -34,7 +35,7 @@ class H2TrackFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
         obs_normalization=False,
         distribution_cfg=None,
     )
-    algorithm = H2AMPHIMPPOCfg(
+    algorithm = ConditionalAMPHIMPPOCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
         clip_param=0.2,
@@ -47,11 +48,17 @@ class H2TrackFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
-        amp_cfg=H2AMPCfg(
+        # Style regularizer next to the tracking rewards: the H2 HIM discriminator at half its reward scale.
+        amp_cfg=ConditionalAMPCfg(
             motion_files=TRACK_MOTION_FILES,
+            motion_fps=TRACK_CSV_FPS,
             coefficient=1.0,
-            joint_names=TRACK_ACTION_JOINTS,
-            class_names=list(TRACK_MOTION_FILES),
+            discriminator_hidden_dims=[1024, 512, 256],
+            shared_optimizer=True,
+            learning_rate=1.0e-4,  # unused with the shared optimizer
+            gradient_penalty=10.0,
+            replay_size=100000,
+            batch_size=1024,
         ),
     )
 
@@ -66,7 +73,6 @@ class H2TrackFlatRunnerCfg_PLAY(H2TrackFlatRunnerCfg):
 def use_clip(cfg: H2TrackFlatRunnerCfg, name: str):
     """AMP on the clip ``name`` (one class, as the environment labels it), logged under its own experiment."""
     cfg.algorithm.amp_cfg.motion_files = clip_files(name)[1]
-    cfg.algorithm.amp_cfg.class_names = [name]
     cfg.experiment_name = f"h2_track_{name}"
 
 

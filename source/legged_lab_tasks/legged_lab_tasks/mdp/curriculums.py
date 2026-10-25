@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Curriculum functions for the Go2 HIM environment."""
+"""Curriculum functions shared by the locomotion tasks."""
 
 from __future__ import annotations
 

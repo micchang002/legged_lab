@@ -49,12 +49,13 @@ TERRAIN_PROPORTIONS = {
 
 
 ##
-# isaacgym ``terrain_utils`` ports (operate in place on an int16 height field in vertical-scale units)
+# isaacgym ``terrain_utils`` ports (operate in place on an int16 height field in vertical-scale units), also used by
+# the H2 terrains
 ##
 
 
-def _random_uniform(hf: np.ndarray, cfg: HfTerrainBaseCfg, min_height=-0.05, max_height=0.05, step=0.005,
-                    downsampled_scale=0.2):
+def random_uniform(hf: np.ndarray, cfg: HfTerrainBaseCfg, min_height=-0.05, max_height=0.05, step=0.005,
+                   downsampled_scale=0.2):
     width, length = hf.shape
     heights = np.arange(int(min_height / cfg.vertical_scale), int(max_height / cfg.vertical_scale)
                         + int(step / cfg.vertical_scale), int(step / cfg.vertical_scale))
@@ -68,7 +69,7 @@ def _random_uniform(hf: np.ndarray, cfg: HfTerrainBaseCfg, min_height=-0.05, max
     hf += np.rint(func(np.stack((xx, yy), axis=-1))).astype(np.int16)
 
 
-def _pyramid_sloped(hf: np.ndarray, cfg: HfTerrainBaseCfg, slope: float, platform_size: float):
+def pyramid_sloped(hf: np.ndarray, cfg: HfTerrainBaseCfg, slope: float, platform_size: float):
     width, length = hf.shape
     cx, cy = width // 2, length // 2
     xx = ((cx - np.abs(cx - np.arange(width))) / cx).reshape(width, 1)
@@ -80,8 +81,8 @@ def _pyramid_sloped(hf: np.ndarray, cfg: HfTerrainBaseCfg, slope: float, platfor
     np.clip(hf, min(z, 0), max(z, 0), out=hf)
 
 
-def _pyramid_stairs(hf: np.ndarray, cfg: HfTerrainBaseCfg, step_width: float, step_height: float,
-                    platform_size: float):
+def pyramid_stairs(hf: np.ndarray, cfg: HfTerrainBaseCfg, step_width: float, step_height: float,
+                   platform_size: float):
     step_width = int(step_width / cfg.horizontal_scale)
     step_height = int(step_height / cfg.vertical_scale)
     platform = int(platform_size / cfg.horizontal_scale)
@@ -128,20 +129,20 @@ def _wmp_height_field(difficulty: float, cfg: WMPTerrainCfg) -> np.ndarray:
     d = _level(difficulty, cfg)
     hf = np.zeros((round(cfg.size[0] / cfg.horizontal_scale), round(cfg.size[1] / cfg.horizontal_scale)), np.int16)
     if cfg.kind == "slope":
-        _pyramid_sloped(hf, cfg, slope=-0.4 * d, platform_size=3.0)
-        _random_uniform(hf, cfg)
+        pyramid_sloped(hf, cfg, slope=-0.4 * d, platform_size=3.0)
+        random_uniform(hf, cfg)
     elif cfg.kind in ("stairs_up", "stairs_down"):
         step_height = 0.05 + 0.18 * d
-        _pyramid_stairs(hf, cfg, step_width=0.30 + np.random.random() * 0.04,
-                        step_height=-step_height if cfg.kind == "stairs_up" else step_height, platform_size=3.0)
+        pyramid_stairs(hf, cfg, step_width=0.30 + np.random.random() * 0.04,
+                       step_height=-step_height if cfg.kind == "stairs_up" else step_height, platform_size=3.0)
     elif cfg.kind == "gap":
         _gap(hf, cfg, gap_size=1.0 * d)
-        _random_uniform(hf, cfg)
+        random_uniform(hf, cfg)
     elif cfg.kind == "pit":
         _pit(hf, cfg, depth=0.6 * d)
-        _random_uniform(hf, cfg)
+        random_uniform(hf, cfg)
     elif cfg.kind in ("rough_flat",):
-        _random_uniform(hf, cfg)
+        random_uniform(hf, cfg)
     elif cfg.kind not in ("tilt", "crawl"):
         raise ValueError(f"Unknown WMP terrain kind: {cfg.kind}")
     return hf

@@ -18,33 +18,7 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
-
-@configclass
-class HIMActorModelCfg(RslRlMLPModelCfg):
-    """Actor model backed by ``rsl_rl.models:HIMActor`` (MLP head + HIM estimator)."""
-
-    class_name: str = "rsl_rl.models:HIMActor"
-
-    num_one_step_obs: int = 45
-    """Dimension of a single one-step observation (the actor observation is a stacked history of these)."""
-
-    num_vel: int = 3
-    """Dimension of the explicit base-velocity estimate produced by the estimator."""
-
-    estimator_hidden_dims: list[int] = MISSING
-    """Encoder hidden dimensions of the estimator. The last entry is the latent dimension."""
-
-    estimator_target_hidden_dims: list[int] = MISSING
-    """Hidden dimensions of the estimator's target/projection network."""
-
-    estimator_learning_rate: float = 1.0e-3
-    """Learning rate for the estimator's own optimizer."""
-
-    estimator_max_grad_norm: float = 10.0
-    """Gradient-norm clipping for the estimator update."""
-
-    estimator_bt_lambda: float = 5.0e-3
-    """Weight of the Barlow-Twins off-diagonal (redundancy) term."""
+from legged_lab_tasks.rl import HIMActorModelCfg
 
 
 @configclass

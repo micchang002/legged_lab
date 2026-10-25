@@ -5,9 +5,8 @@
 
 """RSL-RL runner configuration for the Go2 Hybrid Internal Model (HIM) task.
 
-This uses the modern (rsl-rl >= 5.0) ``actor``/``critic`` model configuration. The actor is backed by
-``rsl_rl.models:HIMDepthActor`` (MLP head + embedded HIM estimator + depth CNN encoder) and the algorithm by
-the local ``AMPHIMPPO`` extension of ``rsl_rl.algorithms:HIMPPO``, resolved by class name at runtime.
+The actor is ``rsl_rl.models:HIMDepthActor`` (MLP head + embedded HIM estimator + depth CNN encoder) and the algorithm
+:class:`~legged_lab_tasks.rl.AMPHIMPPO` (HIM-PPO + AMP), with the Go2 hop/trot reference clips.
 """
 
 from __future__ import annotations
@@ -16,76 +15,13 @@ from dataclasses import MISSING
 
 from isaaclab.utils import configclass
 
-from isaaclab_rl.rsl_rl import RslRlCNNModelCfg, RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
+from isaaclab_rl.rsl_rl import RslRlCNNModelCfg, RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg
 
 from legged_lab_tasks.data import DATA_DIR
-
-from ..amp import MOTION_JOINTS
+from legged_lab_tasks.rl import AMPHIMPPOCfg, HIMDepthActorModelCfg, WMPAMPCfg
 
 DEFAULT_MOTION_DIR = str(DATA_DIR / "motions" / "go2_him")
 """Go2 hop/trot clips generated in MuJoCo (see ``data/README.md``)."""
-
-
-@configclass
-class WMPAMPCfg:
-    """Defaults from WM_loco/configs/go2.yaml; additive AMP reward is scaled by control dt."""
-
-    enabled: bool = True
-    motion_dir: str = DEFAULT_MOTION_DIR
-    coefficient: float = 0.5
-    learning_rate: float = 1.0e-4
-    gradient_penalty: float = 10.0
-    replay_size: int = 100000
-    batch_size: int = 1024
-    step_dt: float = 0.02  # overwritten from the environment when the algorithm is constructed
-    joint_names: list[str] = MOTION_JOINTS  # overwritten from the environment when the algorithm is constructed
-
-
-@configclass
-class AMPHIMPPOCfg(RslRlPpoAlgorithmCfg):
-    class_name: str = "legged_lab_tasks.tasks.manager_based.locomotion.go2_him.agents.amp_him_ppo:AMPHIMPPO"
-    amp_cfg: WMPAMPCfg = WMPAMPCfg()
-
-
-@configclass
-class HIMActorModelCfg(RslRlMLPModelCfg):
-    """Actor model backed by ``rsl_rl.models:HIMActor`` (MLP head + HIM estimator)."""
-
-    class_name: str = "rsl_rl.models:HIMActor"
-
-    num_one_step_obs: int = 45
-    """Dimension of a single one-step observation (the actor observation is a stacked history of these)."""
-
-    num_vel: int = 3
-    """Dimension of the explicit base-velocity estimate produced by the estimator."""
-
-    estimator_hidden_dims: list[int] = MISSING
-    """Encoder hidden dimensions of the estimator. The last entry is the latent dimension."""
-
-    estimator_target_hidden_dims: list[int] = MISSING
-    """Hidden dimensions of the estimator's target/projection network."""
-
-    estimator_learning_rate: float = 1.0e-3
-    """Learning rate for the estimator's own optimizer."""
-
-    estimator_max_grad_norm: float = 10.0
-    """Gradient-norm clipping for the estimator update."""
-
-    estimator_bt_lambda: float = 5.0e-3
-    """Weight of the Barlow-Twins off-diagonal (redundancy) term."""
-
-
-@configclass
-class HIMDepthActorModelCfg(HIMActorModelCfg):
-    """Actor model backed by ``rsl_rl.models:HIMDepthActor`` (HIM actor + CNN encoder for 2D depth groups)."""
-
-    class_name: str = "rsl_rl.models:HIMDepthActor"
-
-    cnn_cfg: RslRlCNNModelCfg.CNNCfg = MISSING
-    """CNN encoder configuration, shared by all 2D (depth) actor observation groups."""
-
-    depth_latent_dim: int = 32
-    """Dimension of the depth embedding (linear projection of the flattened CNN output)."""
 
 
 @configclass
@@ -143,6 +79,17 @@ class Go2HIMRoughRunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
+        # WM_loco configs/go2.yaml: unconditioned discriminator with its own optimizer, updated once per rollout.
+        amp_cfg=WMPAMPCfg(
+            motion_dir=DEFAULT_MOTION_DIR,
+            coefficient=0.5,
+            discriminator_hidden_dims=[1024, 512],
+            shared_optimizer=False,
+            learning_rate=1.0e-4,
+            gradient_penalty=10.0,
+            replay_size=100000,
+            batch_size=1024,
+        ),
     )
 
 

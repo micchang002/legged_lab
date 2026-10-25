@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Command generators for the Go2 HIM environment."""
+"""Command generators shared by the locomotion tasks."""
 
 from __future__ import annotations
 

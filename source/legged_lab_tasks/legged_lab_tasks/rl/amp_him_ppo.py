@@ -2,14 +2,24 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""HIM-PPO with additive AMP and standalone or shared discriminator optimization."""
+"""HIM-PPO with additive AMP and standalone or shared discriminator optimization.
+
+- :class:`AMPHIMPPO`: WM_loco ``.txt`` clips (:class:`~legged_lab_tasks.amp.MotionLibrary`) and the
+  :class:`~legged_lab_tasks.amp.WMPAMP` discriminator; the environment is a :class:`~legged_lab_tasks.amp.AMPEnv`.
+- :class:`ConditionalAMPHIMPPO`: soma-retargeter CSV clips grouped by motion class
+  (:class:`~legged_lab_tasks.amp.CSVMotionLibrary`) and the class-conditioned
+  :class:`~legged_lab_tasks.amp.ConditionalAMP`; the environment is a :class:`~legged_lab_tasks.amp.ConditionalAMPEnv`.
+
+Both are resolved by class name from the runner configuration (:mod:`legged_lab_tasks.rl.rsl_rl_cfg`).
+"""
 
 import warnings
 
 import torch
 from rsl_rl.algorithms.him_ppo import HIMPPO
 
-from ..amp import WMPAMP, MotionLibrary
+from ..amp.discriminator import WMPAMP, ConditionalAMP
+from ..amp.motion import CSVMotionLibrary, MotionLibrary
 
 
 class AMPHIMPPO(HIMPPO):
@@ -22,10 +32,10 @@ class AMPHIMPPO(HIMPPO):
         self._amp_reward_sum = 0.0
         if amp_cfg["enabled"]:
             if self.is_multi_gpu:
-                raise NotImplementedError("Go2 HIM WMP AMP currently supports single-process training only")
+                raise NotImplementedError("AMP currently supports single-process training only")
             motion = self.load_motion(amp_cfg)
             self.amp = self.build_amp(
-                motion, amp_cfg, optimizer=self.optimizer if amp_cfg.get("shared_optimizer", False) else None
+                motion, amp_cfg, optimizer=self.optimizer if amp_cfg["shared_optimizer"] else None
             )
             print(f"[AMP] Loaded {len(motion.paths)} reference clips: {[str(p) for p in motion.paths]}")
 
@@ -33,7 +43,7 @@ class AMPHIMPPO(HIMPPO):
         """Reference motion library; override to read other clip formats (must expose ``obs_dim``, ``dt``, ``paths``
         and ``sample``)."""
         return MotionLibrary(
-            amp_cfg["motion_dir"], self.device, dt=amp_cfg["step_dt"], joint_names=amp_cfg["joint_names"]
+            amp_cfg["motion_dir"], self.device, joint_names=amp_cfg["joint_names"], dt=amp_cfg["step_dt"]
         )
 
     def build_amp(self, motion, amp_cfg, optimizer):
@@ -141,3 +151,35 @@ class AMPHIMPPO(HIMPPO):
         self._amp_pairs.clear()
         self._amp_reward_sum = 0.0
         return load_iteration
+
+
+class ConditionalAMPHIMPPO(AMPHIMPPO):
+    """:class:`AMPHIMPPO` with CSV reference clips and a motion-class-conditioned discriminator."""
+
+    @staticmethod
+    def construct_algorithm(obs, env, cfg, device):
+        # One-hot order of the motion classes, as the environment labels its robots.
+        cfg["algorithm"]["amp_cfg"]["class_names"] = env.unwrapped.amp_motion_classes
+        return AMPHIMPPO.construct_algorithm(obs, env, cfg, device)
+
+    def load_motion(self, amp_cfg):
+        return CSVMotionLibrary(
+            amp_cfg["motion_files"],
+            self.device,
+            joint_names=amp_cfg["joint_names"],
+            fps=amp_cfg["motion_fps"],
+            dt=amp_cfg["step_dt"],
+            class_names=amp_cfg["class_names"],
+        )
+
+    def build_amp(self, motion, amp_cfg, optimizer):
+        return ConditionalAMP(motion, amp_cfg, self.device, optimizer=optimizer)
+
+    def amp_inputs(self, extras):
+        return extras["amp_obs"].to(self.device), extras["amp_class"].to(self.device)
+
+    def update(self):
+        metrics = super().update()
+        if self.amp is not None:
+            metrics.update(self.amp.pop_class_rewards())
+        return metrics

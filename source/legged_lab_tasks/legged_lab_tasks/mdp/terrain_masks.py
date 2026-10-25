@@ -48,30 +48,35 @@ def terrain_column_mask(env: ManagerBasedEnv, terrain_names: Sequence[str]) -> t
     return cache[key]
 
 
-def terrain_height_map(env: ManagerBasedEnv) -> tuple[torch.Tensor, tuple[float, float], float]:
-    """Terrain height at the centres of a ``horizontal_scale`` grid over the generated tiles.
+def terrain_height_map(
+    env: ManagerBasedEnv, resolution: float | None = None
+) -> tuple[torch.Tensor, tuple[float, float], float]:
+    """Terrain height at the centres of a grid over the generated tiles, with cells of ``resolution`` metres
+    (default: the generator's ``horizontal_scale``).
 
-    Isaac Lab does not keep the height field, so it is rebuilt once by ray casting the terrain mesh straight down.
-    Missed rays (holes) read -100 m. Needs the terrain warp mesh of a ray-caster sensor (e.g. the height scanner).
-    The result is cached on the terrain importer.
+    Isaac Lab does not keep the height field, so it is rebuilt once by ray casting the terrain mesh straight down; the
+    grid can therefore be finer than the height field the terrain was made from. Missed rays (holes) read -100 m.
+    Needs the terrain warp mesh of a ray-caster sensor (e.g. the height scanner). The result is cached on the terrain
+    importer, per resolution.
 
     Returns:
         The ``(nx, ny)`` height grid, the world ``(x, y)`` of the grid corner, and the cell size.
     """
     terrain = env.scene.terrain
-    if "_height_map_cache" in terrain.__dict__:
-        return terrain.__dict__["_height_map_cache"]
+    gen = terrain.cfg.terrain_generator
+    hs = gen.horizontal_scale if resolution is None else resolution
+    cache = terrain.__dict__.setdefault("_height_map_cache", {})
+    if hs in cache:
+        return cache[hs]
     from isaaclab.sensors import RayCaster
     from isaaclab.utils.warp import raycast_mesh
 
-    gen = terrain.cfg.terrain_generator
     mesh = RayCaster.meshes.get(terrain.cfg.prim_path)
     if mesh is None:
         raise RuntimeError(
             f"The terrain height map needs the terrain warp mesh of a ray-caster sensor on '{terrain.cfg.prim_path}'"
             " (e.g. the height scanner)."
         )
-    hs = gen.horizontal_scale
     origin = (-0.5 * gen.size[0] * gen.num_rows, -0.5 * gen.size[1] * gen.num_cols)
     nx, ny = round(gen.size[0] * gen.num_rows / hs), round(gen.size[1] * gen.num_cols / hs)
     xs = origin[0] + (torch.arange(nx, device=env.device) + 0.5) * hs
@@ -82,6 +87,6 @@ def terrain_height_map(env: ManagerBasedEnv) -> tuple[torch.Tensor, tuple[float,
     dirs[:, 2] = -1.0
     heights = raycast_mesh(starts, dirs, mesh)[0][:, 2].view(nx, ny).to(env.device)
     heights = torch.nan_to_num(heights, posinf=-100.0, neginf=-100.0)
-    terrain.__dict__["_height_map_cache"] = (heights, origin, hs)
-    return terrain.__dict__["_height_map_cache"]
+    cache[hs] = (heights, origin, hs)
+    return cache[hs]
 

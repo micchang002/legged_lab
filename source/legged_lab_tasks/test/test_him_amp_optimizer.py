@@ -19,13 +19,14 @@ from tensordict import TensorDict
 
 @pytest.fixture
 def algorithm_class(monkeypatch):
-    # Import the simulator-independent modules without executing isaaclab_tasks' Gym registrations.
-    root = Path(__file__).parents[1] / "legged_lab_tasks/tasks/manager_based/locomotion/go2_him"
-    for name in ("_amp_optimizer_test", "_amp_optimizer_test.agents"):
+    # Import the simulator-independent modules without executing the package's Gym registrations.
+    root = Path(__file__).parents[1] / "legged_lab_tasks"
+    for name in ("_amp_optimizer_test", "_amp_optimizer_test.amp", "_amp_optimizer_test.rl"):
         package = ModuleType(name)
         package.__path__ = []
         monkeypatch.setitem(sys.modules, name, package)
-    for name, path in (("amp", root / "amp.py"), ("agents.amp_him_ppo", root / "agents/amp_him_ppo.py")):
+    modules = ("amp.motion", "amp.discriminator", "rl.amp_him_ppo")
+    for name, path in ((name, root / f"{name.replace('.', '/')}.py") for name in modules):
         spec = importlib.util.spec_from_file_location(f"_amp_optimizer_test.{name}", path)
         module = importlib.util.module_from_spec(spec)
         monkeypatch.setitem(sys.modules, spec.name, module)
@@ -56,12 +57,15 @@ def build_algorithm(algorithm_class, shared=True, enabled=True, hidden_dims=None
     critic = MLPModel(obs, groups, "critic", 1, hidden_dims=[16])
     storage = HIMRolloutStorage("rl", 4, 4, obs, [2], 9, "cpu")
     cfg = dict(
-        enabled=enabled, coefficient=0.5, learning_rate=1e-4, gradient_penalty=10.0, replay_size=64, batch_size=8
+        enabled=enabled,
+        coefficient=0.5,
+        discriminator_hidden_dims=hidden_dims or [1024, 512],
+        shared_optimizer=shared,
+        learning_rate=1e-4,
+        gradient_penalty=10.0,
+        replay_size=64,
+        batch_size=8,
     )
-    if shared:
-        cfg["shared_optimizer"] = True
-    if hidden_dims is not None:
-        cfg["discriminator_hidden_dims"] = hidden_dims
     alg = algorithm_class(
         actor,
         critic,

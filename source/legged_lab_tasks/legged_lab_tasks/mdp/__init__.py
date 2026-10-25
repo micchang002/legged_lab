@@ -3,13 +3,22 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""MDP functions for the Go2 HIM locomotion environment."""
+"""MDP terms of the locomotion tasks: Isaac Lab's velocity-task terms plus the terms shared by several tasks.
+
+Tasks without terms of their own (Go2 HIM, A1 parkour) use this module as their ``mdp``; the others have an ``mdp``
+package that re-exports the shared terms they use.
+"""
 
 from isaaclab_tasks.manager_based.locomotion.velocity.mdp import *  # noqa: F401, F403
 
 from .commands import TerrainAwareVelocityCommand, TerrainAwareVelocityCommandCfg  # noqa: F401
 from .curriculums import zero_velocity_command_curriculum  # noqa: F401
-from .events import randomize_camera_mount, reset_root_state_wmp  # noqa: F401
+from .events import (  # noqa: F401
+    lock_joints,
+    randomize_camera_mount,
+    randomize_pd_gains_and_motor_strength,
+    reset_root_state_wmp,
+)
 from .observations import DepthImage, one_step_obs  # noqa: F401
 from .rewards import (  # noqa: F401
     FeetBelowGap,
@@ -27,9 +36,5 @@ from .rewards import (  # noqa: F401
     track_lin_vel_y_exp,
     undesired_contacts_current,
 )
+from .terminations import root_height_below_env_origin, wmp_amp_fall, wmp_amp_vel_violate  # noqa: F401
 from .terrain_masks import terrain_column_mask, terrain_height_map  # noqa: F401
-from .terminations import (  # noqa: F401
-    root_height_below_env_origin,
-    wmp_amp_fall,
-    wmp_amp_vel_violate,
-)

@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Custom reward functions for the Go2 HIM environment.
+"""Reward functions of the quadruped HIM tasks (Go2, A1 parkour).
 
 Contains the RENet (Zhang et al., 2025) goal-yaw velocity-tracking reward and joint-energy penalty, plus the ports of
 the NTU thesis legged_gym Go1 rewards that have no off-the-shelf Isaac Lab equivalent (e.g. the gait-symmetry reward).
@@ -244,8 +244,8 @@ class GaitReward(ManagerTermBase):
 class ObstacleBoundGait(GaitReward):
     """Bound-gait penalty (FL~FR and RL~RR thigh/calf angles) applied only in a height-difference zone.
 
-    The zones are marked once from the terrain height map (see :func:`.terrain_masks.terrain_height_map`): a cell is
-    in a zone when the terrain within ``zone_radius`` of it along x (the course direction) spans more than
+    The zones are marked once from the terrain height map (see :func:`.terrain_masks.terrain_height_map`): a
+    cell is in a zone when the terrain within ``zone_radius`` of it along x (the course direction) spans more than
     ``height_diff``, i.e. the robot is near a platform edge or a gap. While the root is in a zone on a
     ``terrain_names`` tile, the :class:`GaitReward` ``"bound"`` error is returned: the left and right front legs, and
     the left and right rear legs, are pushed to the same angles, which is a hop. Elsewhere the term is zero.
@@ -347,12 +347,27 @@ class FeetEdge(ManagerTermBase):
     the mask by one cell along x. Isaac Lab does not keep the height field, so the same mask is rebuilt once here by
     ray casting the terrain mesh at the centres of a ``horizontal_scale`` grid (half a cell off WMP's vertex grid).
 
+    The band is set by ``resolution``, ``edge_side`` and ``dilation`` (defaults: WMP's 0.1 m cells, ``"low"`` and 1,
+    a 3-cell band):
+
+    - ``resolution``: cell size of the mask (m). ``None`` uses the terrain's ``horizontal_scale``; a finer value
+      (e.g. 0.05 or 0.025) samples the terrain mesh more densely, so the band can be narrower than a terrain cell. The
+      step height test stays ``slope_threshold * horizontal_scale`` of the terrain, whatever the resolution.
+    - ``edge_side``: the cell marked at each step: ``"low"`` (the cell below the step: the ground in front of a block,
+      or the first cell of a hole), ``"high"`` (the cell above it: a block's top edge or a gap's rim), or ``"both"``.
+    - ``dilation``: number of cells added on each side of the marked cells along x.
+
+    For example, ``edge_side="high", dilation=0`` keeps only the walkable top cell of every lip, ``resolution`` wide.
+
     Contact follows WMP's ``contact_filt``: vertical foot force above ``contact_threshold`` in this or the previous
     step. The term is only non-zero for envs on ``terrain_names`` at a terrain level above ``min_level``.
 
     The WMP reward curriculum is applied inside the term: the value is scaled by a coefficient that goes linearly
     from ``curriculum[2]`` at iteration ``curriculum[0]`` to ``curriculum[3]`` at iteration ``curriculum[1]``, with
     the iteration estimated as ``common_step_counter // num_steps_per_env``.
+
+    With ``debug_vis`` and a GUI, the edge cells on ``terrain_names`` tiles are drawn as magenta ground tiles at their
+    own height (cells inside a hole stay hidden in it), and a sphere on every foot turns red while that foot counts.
     """
 
     def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
@@ -369,17 +384,77 @@ class FeetEdge(ManagerTermBase):
         self._last_contact = torch.zeros(env.num_envs, len(self._body_ids), dtype=torch.bool, device=env.device)
 
         # rebuild WMP's x_edge_mask from the terrain mesh
-        heights, self._origin, self._hs = terrain_height_map(env)
-        nx, ny = heights.shape
-        step = cfg.params.get("slope_threshold", 0.75) * self._hs
+        heights, self._origin, self._hs = terrain_height_map(env, cfg.params.get("resolution"))
+        step = cfg.params.get("slope_threshold", 0.75) * env.scene.terrain.cfg.terrain_generator.horizontal_scale
+        edge_side = cfg.params.get("edge_side", "low")
+        dilation = cfg.params.get("dilation", 1)
+        if edge_side not in ("low", "high", "both"):
+            raise ValueError(f"FeetEdge: edge_side must be 'low', 'high' or 'both', got '{edge_side}'.")
+        if dilation < 0:
+            raise ValueError(f"FeetEdge: dilation must be >= 0, got {dilation}.")
+        # rise[i] is the step from cell i to cell i + 1 along x
         rise = heights[1:] - heights[:-1]
-        low = torch.zeros(nx, ny, dtype=torch.bool, device=env.device)
-        low[:-1] |= rise > step
-        low[1:] |= -rise > step
-        edge = low.clone()
-        edge[1:] |= low[:-1]
-        edge[:-1] |= low[1:]
+        up, down = rise > step, -rise > step
+        edge = torch.zeros_like(heights, dtype=torch.bool)
+        if edge_side in ("low", "both"):
+            edge[:-1] |= up
+            edge[1:] |= down
+        if edge_side in ("high", "both"):
+            edge[1:] |= up
+            edge[:-1] |= down
+        for _ in range(dilation):
+            grown = edge.clone()
+            grown[1:] |= edge[:-1]
+            grown[:-1] |= edge[1:]
+            edge = grown
         self._edge_mask = edge
+
+        # debug view (GUI only): edge cells on the selected terrain columns, and a marker on every foot
+        self._foot_markers = None
+        if cfg.params.get("debug_vis", True) and env.sim.has_gui():
+            self._draw_edges(env, heights)
+
+    def _draw_edges(self, env: ManagerBasedRLEnv, heights: torch.Tensor):
+        import isaaclab.sim as sim_utils
+        from isaaclab.markers import VisualizationMarkers, VisualizationMarkersCfg
+
+        def material(rgb):
+            return sim_utils.PreviewSurfaceCfg(diffuse_color=rgb)
+
+        side = 0.9 * self._hs
+        edges = VisualizationMarkers(
+            VisualizationMarkersCfg(
+                prim_path="/Visuals/FeetEdge/edges",
+                markers={
+                    "edge": sim_utils.CuboidCfg(size=(side, side, 0.01), visual_material=material((1.0, 0.0, 1.0)))
+                },
+            )
+        )
+        gen = env.scene.terrain.cfg.terrain_generator
+        column = torch.arange(self._edge_mask.shape[1], device=env.device) // round(gen.size[1] / self._hs)
+        shown = self._edge_mask & self._columns[column.clamp(max=len(self._columns) - 1)][None, :]
+        ix, iy = torch.nonzero(shown, as_tuple=True)
+        # each cell at its own height: cells inside a hole stay hidden in it, as no foot can stand there
+        points = torch.stack(
+            (
+                self._origin[0] + (ix + 0.5) * self._hs,
+                self._origin[1] + (iy + 0.5) * self._hs,
+                heights[ix, iy] + 0.03,
+            ),
+            dim=-1,
+        )
+        edges.visualize(translations=points)
+        print(f"[FeetEdge] drawing {len(points)} edge cells ({self._hs:.2f} m)")
+
+        self._foot_markers = VisualizationMarkers(
+            VisualizationMarkersCfg(
+                prim_path="/Visuals/FeetEdge/feet",
+                markers={
+                    "counted": sim_utils.SphereCfg(radius=0.04, visual_material=material((1.0, 0.0, 0.0))),
+                    "free": sim_utils.SphereCfg(radius=0.015, visual_material=material((0.6, 0.6, 0.6))),
+                },
+            )
+        )
 
     def reset(self, env_ids=None):
         self._last_contact[slice(None) if env_ids is None else env_ids] = False
@@ -393,8 +468,12 @@ class FeetEdge(ManagerTermBase):
         min_level: int = 3,
         contact_threshold: float = 1.0,
         slope_threshold: float = 0.75,
+        resolution: float | None = None,
+        edge_side: str = "low",
+        dilation: int = 1,
         curriculum: tuple[float, float, float, float] | None = (4000, 10000, 0.1, 1.0),
         num_steps_per_env: int = 24,
+        debug_vis: bool = True,
     ) -> torch.Tensor:
         contact = self._sensor.data.net_forces_w[:, self._sensor_ids, 2] > contact_threshold
         contact_filt = contact | self._last_contact
@@ -408,6 +487,10 @@ class FeetEdge(ManagerTermBase):
         terrain = env.scene.terrain
         active = self._columns[terrain.terrain_types] & (terrain.terrain_levels > min_level)
         reward = torch.sum(feet_at_edge, dim=1) * active
+        if self._foot_markers is not None:
+            counted = (feet_at_edge & active[:, None]).flatten()
+            feet_pos = self._asset.data.body_pos_w[:, self._body_ids].reshape(-1, 3)
+            self._foot_markers.visualize(translations=feet_pos, marker_indices=(~counted).int())
 
         if curriculum is not None:
             start, end, coef_start, coef_end = curriculum
@@ -420,9 +503,9 @@ class FeetEdge(ManagerTermBase):
 class FeetBelowGap(ManagerTermBase):
     """Penalize feet that sink below the walkable surface into a gap.
 
-    The terrain height map (see :func:`.terrain_masks.terrain_height_map`) is max-pooled over ``rim_radius`` to get the
-    rim height around every cell; a cell is a gap cell when it lies more than ``gap_depth`` below its rim. For each
-    foot over a gap cell the term adds how far the bottom of the foot is below the rim,
+    The terrain height map (see :func:`.terrain_masks.terrain_height_map`) is max-pooled over ``rim_radius`` to
+    get the rim height around every cell; a cell is a gap cell when it lies more than ``gap_depth`` below its rim. For
+    each foot over a gap cell the term adds how far the bottom of the foot is below the rim,
     ``clamp(rim - (z_foot - foot_radius) - tolerance, 0, max_depth)`` in metres, and sums over the feet.
 
     Feet over solid ground never count, so platform noise and stair steps do not trigger it, and feet in the air above

@@ -14,7 +14,7 @@ from . import agents
 
 gym.register(
     id="Isaac-Tracking-Flat-Unitree-H2-FlashStep-v0",
-    entry_point=f"{__name__}.track_env:H2TrackAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackFlatEnvCfg",
@@ -24,7 +24,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Tracking-Flat-Unitree-H2-FlashStep-Play-v0",
-    entry_point=f"{__name__}.track_env:H2TrackAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackFlatEnvCfg_PLAY",
@@ -34,7 +34,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-v0",
-    entry_point=f"{__name__}.track_env:H2TrackAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackFlashStepDanceEnvCfg",
@@ -44,7 +44,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-Play-v0",
-    entry_point=f"{__name__}.track_env:H2TrackAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackFlashStepDanceEnvCfg_PLAY",

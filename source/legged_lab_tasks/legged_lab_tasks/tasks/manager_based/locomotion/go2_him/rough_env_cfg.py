@@ -9,13 +9,14 @@ Adapted from the Go1 HIM task. On top of the standard Isaac Lab Go2 rough-terrai
 
 - **Commands**: forward speeds in ``[0.4, 1.0]`` with world +X heading, following the direction of every WMP course;
   tracking uses the WMP ``a1_amp`` clipped exponential reward.
-- **Terrains**: the WMP ``a1_amp`` terrain curriculum and proportions (see :mod:`.wmp_amp_terrains`), with WMP's
-  spawn rule (no y offset on gap and tilt tiles).
+- **Terrains**: the WMP ``a1_amp`` terrain curriculum and proportions (see :mod:`legged_lab_tasks.terrains`), with
+  WMP's spawn rule (no y offset on gap and tilt tiles).
 - **Terminations**: the failure rules from ``WM_loco/wmp_go2``.
 - **Rewards**: WMP ``a1_amp`` terms mixed with RENet terms (see :class:`Go2HIMRewardsCfg`), with the summed task
   reward clipped at zero (WMP ``only_positive_rewards``).
 - **AMP**: the training algorithm adds WM_loco's learned motion-style reward using Go2 hop/trot reference clips
-  (configured in ``agents/rsl_rl_him_cfg.py``). The Gym environment captures terminal motion states before reset.
+  (configured in ``agents/rsl_rl_him_cfg.py``). The Gym environment (:class:`~legged_lab_tasks.amp.AMPEnv`) captures
+  terminal motion states before reset.
 - **RealSense D435 depth camera**: a ray-caster camera on the head (10 Hz, 2 m range) with RENet's randomization
   (distance + Gaussian noise, mounting-pose perturbation, edge crop + resize to 48x64, last 2 frames).
 
@@ -45,9 +46,11 @@ from isaaclab.utils import configclass
 from isaaclab_tasks.manager_based.locomotion.velocity.config.go2.rough_env_cfg import UnitreeGo2RoughEnvCfg
 from isaaclab_tasks.manager_based.locomotion.velocity.velocity_env_cfg import MySceneCfg
 
-from . import mdp
-from .amp import MOTION_JOINTS
-from .wmp_amp_terrains import wmp_terrain_cfg
+from legged_lab_tasks import mdp
+from legged_lab_tasks.terrains import wmp_terrain_cfg
+
+MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
+"""Joint order of the Go2 AMP reference clips (FR, FL, RR, RL)."""
 
 ##
 # HIM observation layout
@@ -285,10 +288,11 @@ class Go2HIMRoughEnvCfg(UnitreeGo2RoughEnvCfg):
     observations: Go2HIMObservationsCfg = Go2HIMObservationsCfg()
 
     only_positive_rewards: bool = True
-    """Clip the summed task reward of each step at zero (WMP ``only_positive_rewards``), see ``amp_env.py``."""
+    """Clip the summed task reward of each step at zero (WMP ``only_positive_rewards``), see
+    :class:`~legged_lab_tasks.amp.AMPEnv`."""
 
     amp_motion_joints: list[str] = MOTION_JOINTS
-    """Joint order of the AMP reference clips; the environment reads AMP states in this order, see ``amp_env.py``."""
+    """Joint order of the AMP reference clips; the environment reads AMP states in this order."""
 
     def __post_init__(self):
         # Reuse the standard Go2 rough setup (robot, events, height scanner @ base).

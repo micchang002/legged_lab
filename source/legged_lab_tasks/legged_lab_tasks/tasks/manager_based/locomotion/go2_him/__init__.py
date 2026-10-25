@@ -6,8 +6,9 @@
 """Unitree Go2 velocity-tracking task with the Hybrid Internal Model (HIM) pipeline.
 
 Adapted from the Go1 HIM task (migrated from the NTU thesis legged_gym Go1 environment + custom rsl_rl HIM fork).
-The HIM algorithm lives in ``rsl_rl``; this package adds WM_loco's AMP discriminator,
-terminal motion capture, and the runner configuration.
+The HIM algorithm lives in ``rsl_rl`` and WM_loco's AMP (discriminator, terminal motion capture) in
+:mod:`legged_lab_tasks.amp` / :mod:`legged_lab_tasks.rl`; this package holds the Go2 environment and runner
+configuration.
 """
 
 import gymnasium as gym
@@ -20,7 +21,7 @@ from . import agents
 
 gym.register(
     id="Isaac-Velocity-Rough-Unitree-Go2-HIM-v0",
-    entry_point=f"{__name__}.amp_env:Go2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:AMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2HIMRoughEnvCfg",
@@ -30,7 +31,7 @@ gym.register(
 
 gym.register(
     id="Isaac-Velocity-Rough-Unitree-Go2-HIM-Play-v0",
-    entry_point=f"{__name__}.amp_env:Go2HIMAMPEnv",
+    entry_point="legged_lab_tasks.amp.env:AMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2HIMRoughEnvCfg_PLAY",
