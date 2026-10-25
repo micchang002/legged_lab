@@ -13,7 +13,7 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg
 
-from ...h2_him.agents.rsl_rl_him_cfg import H2AMPCfg, H2AMPHIMPPOCfg, HIMActorModelCfg
+from ...h2_him.agents.rsl_rl_him_cfg import H2AMPCfg, H2AMPHIMPPOCfg, HIMActorModelCfg, him_actor_kwargs
 from ..amp import TRACK_ACTION_JOINTS, TRACK_MOTION_FILES, clip_files
 from ..track_env_cfg import NUM_ONE_STEP_OBS
 
@@ -27,19 +27,7 @@ class H2TrackFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
 
     obs_groups = {"actor": ["policy", "motion"], "critic": ["critic"]}
 
-    actor = HIMActorModelCfg(
-        hidden_dims=[512, 256, 128],
-        activation="elu",
-        obs_normalization=False,
-        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
-        num_one_step_obs=NUM_ONE_STEP_OBS,
-        num_vel=3,
-        estimator_hidden_dims=[256, 128, 16],
-        estimator_target_hidden_dims=[128, 64],
-        estimator_learning_rate=1.0e-3,
-        estimator_max_grad_norm=10.0,
-        estimator_bt_lambda=5.0e-3,
-    )
+    actor = HIMActorModelCfg(**him_actor_kwargs(NUM_ONE_STEP_OBS))
     critic = RslRlMLPModelCfg(
         hidden_dims=[512, 256, 128],
         activation="elu",

@@ -18,7 +18,12 @@ from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlCNNModelCfg, RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg, RslRlPpoAlgorithmCfg
 
-from ..amp import DEFAULT_MOTION_DIR, MOTION_JOINTS
+from legged_lab_tasks.data import DATA_DIR
+
+from ..amp import MOTION_JOINTS
+
+DEFAULT_MOTION_DIR = str(DATA_DIR / "motions" / "go2_him")
+"""Go2 hop/trot clips generated in MuJoCo (see ``data/README.md``)."""
 
 
 @configclass

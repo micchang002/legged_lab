@@ -7,6 +7,7 @@
 
 Same HIM pipeline as the Go2 HIM task (``rsl_rl.models:HIMDepthActor`` + ``rsl_rl.algorithms:HIMPPO``), resized
 for the H2's one-step observation over its 18 actioned joints (``num_one_step_obs = 3 + 3 + 3 + 18 + 18 + 18 = 63``).
+The flat quick-test runner drops depth and uses the plain ``rsl_rl.models:HIMActor`` with the same head/estimator.
 The algorithm is the local ``H2AMPHIMPPO`` (the Go2 HIM ``AMPHIMPPO`` with H2 CSV reference clips), resolved by class
 name.
 """
@@ -99,6 +100,20 @@ class HIMDepthActorModelCfg(HIMActorModelCfg):
     """Dimension of the depth embedding (linear projection of the flattened CNN output)."""
 
 
+def him_actor_kwargs(num_one_step_obs: int = NUM_ONE_STEP_OBS) -> dict:
+    """MLP head + HIM estimator settings shared by the H2 actors (rough with depth, flat, tracking); the estimator
+    optimizer settings are the :class:`HIMActorModelCfg` defaults."""
+    return dict(
+        hidden_dims=[512, 256, 128],
+        activation="elu",
+        obs_normalization=False,
+        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
+        num_one_step_obs=num_one_step_obs,
+        estimator_hidden_dims=[256, 128, 16],
+        estimator_target_hidden_dims=[128, 64],
+    )
+
+
 @configclass
 class H2HIMRoughRunnerCfg(RslRlOnPolicyRunnerCfg):
     """On-policy runner configuration for the H2 HIM rough-terrain task."""
@@ -116,17 +131,7 @@ class H2HIMRoughRunnerCfg(RslRlOnPolicyRunnerCfg):
     obs_groups = {"actor": ["policy", "depth"], "critic": ["critic"]}
 
     actor = HIMDepthActorModelCfg(
-        hidden_dims=[512, 256, 128],
-        activation="elu",
-        obs_normalization=False,
-        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=1.0),
-        num_one_step_obs=NUM_ONE_STEP_OBS,
-        num_vel=3,
-        estimator_hidden_dims=[256, 128, 16],
-        estimator_target_hidden_dims=[128, 64],
-        estimator_learning_rate=1.0e-3,
-        estimator_max_grad_norm=10.0,
-        estimator_bt_lambda=5.0e-3,
+        **him_actor_kwargs(),
         # lightweight three-layer CNN embedding of the (2, 48, 64) depth stack, as in Go2 HIM (RENet)
         cnn_cfg=RslRlCNNModelCfg.CNNCfg(
             output_channels=[16, 32, 32],
@@ -193,7 +198,11 @@ class H2HIMRoughH1TerrainRunnerCfg_PLAY(H2HIMRoughH1TerrainRunnerCfg):
 
 @configclass
 class H2HIMFlatRunnerCfg(H2HIMRoughRunnerCfg):
-    """Runner configuration for the flat-ground quick-test task."""
+    """Runner configuration for the flat-ground quick-test task: plain ``HIMActor``, no depth input."""
+
+    obs_groups = {"actor": ["policy"], "critic": ["critic"]}
+
+    actor = HIMActorModelCfg(**him_actor_kwargs())
 
     def __post_init__(self):
         super().__post_init__()

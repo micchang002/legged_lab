@@ -11,7 +11,7 @@ python scripts/rsl_rl/train.py \
 
 AMP defaults match `WM_loco/wmp_go2/motion.py` and `configs/go2.yaml`:
 
-- Reference directory: `/home/micchang002/WM_loco/datasets/go2_him_motions`.
+- Reference directory: `legged_lab_tasks/data/motions/go2_him` (`DEFAULT_MOTION_DIR` in `agents/rsl_rl_him_cfg.py`).
   It holds Go2 motions generated in MuJoCo by WM_loco. The generator ran a joint PD
   controller with Kp 40, Kd 1, the same gains this task sets.
 

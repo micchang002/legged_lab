@@ -92,11 +92,8 @@ LOCKED_JOINT_NAMES = [
 
 NUM_ONE_STEP_OBS = 9 + 3 * len(AMP_MOTION_JOINTS)
 """Dimension of a single proprioceptive one-step observation: 3 + 3 + 3 + 18 + 18 + 18 over the 18 actioned joints.
-The front height scan is NOT part of this -- it is a separate actor observation group (``height``) fed directly to the
-policy MLP, bypassing the HIM estimator."""
-
-NUM_HEIGHT_OBS = 54
-"""Front height-scan dimension (6 x 9 grid). Fed directly to the actor MLP as the ``height`` observation group."""
+The actor's exteroception is the ``depth`` group (CNN-encoded, bypassing the HIM estimator); height scans are
+critic-only."""
 
 HISTORY_LENGTH = 10
 """Number of one-step observations stacked for the HIM actor."""
@@ -457,7 +454,7 @@ class H2HIMRoughEnvCfg(LocomotionVelocityRoughEnvCfg):
             heading_control_stiffness=base.heading_control_stiffness,
             debug_vis=base.debug_vis,
             ranges=mdp.TerrainAwareVelocityCommandCfg.Ranges(
-                lin_vel_x=(-0.5, 1.5), lin_vel_y=(-0.5, 0.5), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
+                lin_vel_x=(-0.5, 2.0), lin_vel_y=(-0.5, 0.5), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
             ),
             terrain_names=list(STAIR_TERRAINS),
             terrain_ranges=mdp.TerrainAwareVelocityCommandCfg.TerrainRanges(

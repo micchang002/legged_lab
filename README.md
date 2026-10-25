@@ -1,6 +1,6 @@
 # legged_lab_tasks
 
-HIM + AMP locomotion and motion-tracking tasks for Unitree robots (Go2, A1, Go1, G1, H2) in Isaac Lab, trained with
+HIM + AMP locomotion and motion-tracking tasks for Unitree robots (Go2, A1, Go1, H2) in Isaac Lab, trained with
 rsl_rl.
 
 ## Requirements
@@ -51,7 +51,6 @@ Tested on Ubuntu with an RTX 3090 (driver 580).
 | `go2_him` | `Isaac-Velocity-Rough-Unitree-Go2-HIM-v0` | 15000 |
 | `a1_him` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` | 15000 |
 | `go1_him` | `Isaac-Velocity-Rough-Unitree-Go1-HIM-v0` | 5000 |
-| `g1_him` | `Isaac-Velocity-Rough-G1-HIM-v0` | 3000 |
 | `h2_him` | `Isaac-Velocity-Rough-Unitree-H2-HIM-v0`, `Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0` | 5000 |
 | | `Isaac-Velocity-Flat-Unitree-H2-HIM-v0` | 1500 |
 | `h2_track` | `Isaac-Tracking-Flat-Unitree-H2-FlashStep-v0`, `Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-v0` | 10000 |
