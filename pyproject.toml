@@ -56,6 +56,8 @@ convention = "google"
 
 [tool.ruff.lint.isort]
 
+known-first-party = ["legged_lab_tasks"]
+
 # Custom import sections with separate sections for each Isaac Lab extension
 section-order = [
     "future",
@@ -124,6 +126,8 @@ reportMissingImports = "none"
 reportMissingModuleSource = "none" # -> most common: prettytable in mdp managers
 
 reportGeneralTypeIssues = "none"       # -> raises 218 errors (usage of literal MISSING in dataclasses)
+reportAssignmentType = "none"          # -> newer Pylance/Pyright reports MISSING dataclass assignments here
+reportAttributeAccessIssue = "none"    # -> disabling event/reward terms via `self.events.x = None` in __post_init__
 reportOptionalMemberAccess = "warning" # -> raises 8 errors
 reportPrivateUsage = "warning"
 

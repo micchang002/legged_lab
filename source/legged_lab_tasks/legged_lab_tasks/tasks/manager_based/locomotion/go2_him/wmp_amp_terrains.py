@@ -1,0 +1,201 @@
+# Copyright (c) 2022-2026, The Isaac Lab Project Developers (https://github.com/isaac-sim/IsaacLab/blob/main/CONTRIBUTORS.md).
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Terrain curriculum of the WMP ``a1_amp`` task (``WMP/legged_gym/utils/terrain.py``).
+
+WMP builds a 10 x 20 grid of 8 x 8 m tiles. Each column holds one terrain type, chosen by the column index from
+``terrain_proportions = [wave 0.0, slope 0.05, stairs up 0.15, stairs down 0.15, discrete 0.0, gap 0.25, pit 0.25,
+tilt 0.05, crawl 0.05, rough flat 0.05]``. The difficulty of row ``i`` is ``i / num_rows``. Isaac Lab assigns columns
+with the same ``col / num_cols + 0.001 < cumsum(proportions)`` rule, so the column layout matches WMP. The
+zero-proportion types (wave, discrete) are left out.
+
+Notes on the port:
+
+- WMP's single slope column falls in the lower half of the slope proportion, so its slope is negated
+  (an inverted pyramid). Stairs *up* use a negative step height (robot starts in the pit and climbs out), stairs
+  *down* a positive one.
+- Isaac Lab's height-field wrapper keeps a one-pixel zero border around each tile, and adds a random offset to the
+  row difficulty. The difficulty is snapped back to ``floor(difficulty * num_levels) / num_levels`` as in WMP.
+- Tilt and crawl add box meshes on flat ground, as WMP does with its extra trimeshes. WMP adds the crawl bar twice at
+  the same pose; it is added once here.
+- Geometry uses WMP's A1 dimensions unchanged (e.g. tilt opening ``0.32 - 0.04 d`` m, crawl clearance
+  ``0.35 - 0.15 d`` m).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import trimesh
+from scipy import interpolate
+
+from isaaclab.terrains import TerrainGeneratorCfg
+from isaaclab.terrains.height_field import HfTerrainBaseCfg
+from isaaclab.terrains.height_field.utils import height_field_to_mesh
+from isaaclab.utils import configclass
+
+TERRAIN_PROPORTIONS = {
+    "slope": 0.05,
+    "stairs_up": 0.15,
+    "stairs_down": 0.15,
+    "gap": 0.25,
+    "pit": 0.25,
+    "tilt": 0.05,
+    "crawl": 0.05,
+    "rough_flat": 0.05,
+}
+"""WMP ``a1_amp`` terrain proportions (the zero-proportion wave and discrete types are dropped)."""
+
+
+##
+# isaacgym ``terrain_utils`` ports (operate in place on an int16 height field in vertical-scale units)
+##
+
+
+def _random_uniform(hf: np.ndarray, cfg: HfTerrainBaseCfg, min_height=-0.05, max_height=0.05, step=0.005,
+                    downsampled_scale=0.2):
+    width, length = hf.shape
+    heights = np.arange(int(min_height / cfg.vertical_scale), int(max_height / cfg.vertical_scale)
+                        + int(step / cfg.vertical_scale), int(step / cfg.vertical_scale))
+    coarse = np.random.choice(heights, (int(width * cfg.horizontal_scale / downsampled_scale),
+                                        int(length * cfg.horizontal_scale / downsampled_scale)))
+    x = np.linspace(0, width * cfg.horizontal_scale, coarse.shape[0])
+    y = np.linspace(0, length * cfg.horizontal_scale, coarse.shape[1])
+    func = interpolate.RegularGridInterpolator((x, y), coarse, method="linear")
+    xx, yy = np.meshgrid(np.linspace(0, width * cfg.horizontal_scale, width),
+                         np.linspace(0, length * cfg.horizontal_scale, length), indexing="ij")
+    hf += np.rint(func(np.stack((xx, yy), axis=-1))).astype(np.int16)
+
+
+def _pyramid_sloped(hf: np.ndarray, cfg: HfTerrainBaseCfg, slope: float, platform_size: float):
+    width, length = hf.shape
+    cx, cy = width // 2, length // 2
+    xx = ((cx - np.abs(cx - np.arange(width))) / cx).reshape(width, 1)
+    yy = ((cy - np.abs(cy - np.arange(length))) / cy).reshape(1, length)
+    max_height = int(slope * (cfg.horizontal_scale / cfg.vertical_scale) * (width / 2))
+    hf += (max_height * xx * yy).astype(np.int16)
+    platform = int(platform_size / cfg.horizontal_scale / 2)
+    z = hf[width // 2 - platform, length // 2 - platform]
+    np.clip(hf, min(z, 0), max(z, 0), out=hf)
+
+
+def _pyramid_stairs(hf: np.ndarray, cfg: HfTerrainBaseCfg, step_width: float, step_height: float,
+                    platform_size: float):
+    step_width = int(step_width / cfg.horizontal_scale)
+    step_height = int(step_height / cfg.vertical_scale)
+    platform = int(platform_size / cfg.horizontal_scale)
+    height, x0, y0 = 0, 0, 0
+    x1, y1 = hf.shape
+    while (x1 - x0) > platform and (y1 - y0) > platform:
+        x0, x1, y0, y1 = x0 + step_width, x1 - step_width, y0 + step_width, y1 - step_width
+        height += step_height
+        hf[x0:x1, y0:y1] = height
+
+
+def _gap(hf: np.ndarray, cfg: HfTerrainBaseCfg, gap_size: float):
+    """WMP ``gap_terrain``: a 1-2 m wide strip along x with a 3 m centre platform and a gap on each side."""
+    gap = int(gap_size / cfg.horizontal_scale)
+    cx, cy = hf.shape[0] // 2, hf.shape[1] // 2
+    x1 = int(cx - 1 / cfg.horizontal_scale)
+    x2 = int(cx + 2 / cfg.horizontal_scale)
+    half_width = (1 + 1.0 * np.random.random()) / 2
+    y1 = int(cy - half_width / cfg.horizontal_scale)
+    y2 = int(cy + half_width / cfg.horizontal_scale)
+    hf[:, :] = -1000
+    hf[gap:x1 - gap, y1:y2] = 0
+    hf[x1:x2, y1:y2] = 0
+    hf[x2 + gap:, y1:y2] = 0
+
+
+def _pit(hf: np.ndarray, cfg: HfTerrainBaseCfg, depth: float):
+    """WMP ``climb_terrain``: two full-width raised blocks at x = 1 m and x = 6 m."""
+    depth = int(depth / cfg.vertical_scale)
+    x1 = int(1 / cfg.horizontal_scale)
+    x2 = int((1 + 1.0 + 0.2 * np.random.random()) / cfg.horizontal_scale)
+    x3 = int(6 / cfg.horizontal_scale)
+    x4 = int((6 + 1.0 + 0.2 * np.random.random()) / cfg.horizontal_scale)
+    hf[x1:x2, :] = depth
+    hf[x3:x4, :] = depth
+
+
+def _level(difficulty: float, cfg: WMPTerrainCfg) -> float:
+    return min(cfg.num_levels - 1, int(difficulty * cfg.num_levels)) / cfg.num_levels
+
+
+@height_field_to_mesh
+def _wmp_height_field(difficulty: float, cfg: WMPTerrainCfg) -> np.ndarray:
+    d = _level(difficulty, cfg)
+    hf = np.zeros((round(cfg.size[0] / cfg.horizontal_scale), round(cfg.size[1] / cfg.horizontal_scale)), np.int16)
+    if cfg.kind == "slope":
+        _pyramid_sloped(hf, cfg, slope=-0.4 * d, platform_size=3.0)
+        _random_uniform(hf, cfg)
+    elif cfg.kind in ("stairs_up", "stairs_down"):
+        step_height = 0.05 + 0.18 * d
+        _pyramid_stairs(hf, cfg, step_width=0.30 + np.random.random() * 0.04,
+                        step_height=-step_height if cfg.kind == "stairs_up" else step_height, platform_size=3.0)
+    elif cfg.kind == "gap":
+        _gap(hf, cfg, gap_size=1.0 * d)
+        _random_uniform(hf, cfg)
+    elif cfg.kind == "pit":
+        _pit(hf, cfg, depth=0.6 * d)
+        _random_uniform(hf, cfg)
+    elif cfg.kind in ("rough_flat",):
+        _random_uniform(hf, cfg)
+    elif cfg.kind not in ("tilt", "crawl"):
+        raise ValueError(f"Unknown WMP terrain kind: {cfg.kind}")
+    return hf
+
+
+def _box(size, center) -> trimesh.Trimesh:
+    return trimesh.creation.box(size, trimesh.transformations.translation_matrix(center))
+
+
+def wmp_terrain(difficulty: float, cfg: WMPTerrainCfg) -> tuple[list[trimesh.Trimesh], np.ndarray]:
+    """One WMP ``a1_amp`` tile: the height field plus the tilt/crawl boxes."""
+    meshes, origin = _wmp_height_field(difficulty, cfg)
+    d = _level(difficulty, cfg)
+    length, width = cfg.size
+    cx, cy = length / 2, width / 2
+    if cfg.kind == "tilt":
+        # Two gates at x = +-2 m from the centre; each leaves an opening of tilt_width in the middle.
+        opening = 0.32 - 0.04 * d
+        box_x = 0.4 + 0.4 * np.random.random()
+        wall = (width - opening) / 2
+        for sx in (1, -1):
+            for sy in (1, -1):
+                center = (cx + sx * (2 + box_x / 2), cy + sy * (opening / 2 + wall / 2), 0.5)
+                meshes.append(_box((box_x, wall, 1.0), center))
+    elif cfg.kind == "crawl":
+        clearance = 0.35 - 0.15 * d
+        box_x = 0.2 + 0.2 * np.random.random()
+        meshes.append(_box((box_x, width, 1.0), (cx + 2 + box_x / 2, cy, clearance + 0.5)))
+    return meshes, origin
+
+
+@configclass
+class WMPTerrainCfg(HfTerrainBaseCfg):
+    function = wmp_terrain
+    kind: str = "rough_flat"
+    num_levels: int = 10
+    """Number of curriculum rows; the difficulty is snapped to ``row / num_levels`` as in WMP."""
+
+
+def wmp_terrain_cfg(num_rows: int = 10, num_cols: int = 20) -> TerrainGeneratorCfg:
+    """WMP ``a1_amp`` terrain generator: 8 x 8 m tiles, trimesh with a 0.75 slope threshold, 25 m border."""
+    return TerrainGeneratorCfg(
+        seed=42,
+        size=(8.0, 8.0),
+        border_width=25.0,
+        num_rows=num_rows,
+        num_cols=num_cols,
+        horizontal_scale=0.1,
+        vertical_scale=0.005,
+        slope_threshold=0.75,
+        curriculum=True,
+        use_cache=False,
+        sub_terrains={
+            name: WMPTerrainCfg(kind=name, proportion=p, num_levels=num_rows)
+            for name, p in TERRAIN_PROPORTIONS.items()
+        },
+    )
