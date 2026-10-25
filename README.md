@@ -1,153 +1,121 @@
 # legged_lab_tasks
 
-HIM + AMP locomotion and motion-tracking tasks for Isaac Lab, kept outside the Isaac Lab repository
-(generated with `./isaaclab.sh --new`, external project, manager-based, rsl_rl).
-Isaac Lab itself (`~/IsaacLab`) stays on upstream `main`; this project only imports from it.
+HIM + AMP locomotion and motion-tracking tasks for Unitree robots (Go2, A1, Go1, G1, H2) in Isaac Lab, trained with
+rsl_rl.
+
+## Requirements
+
+| Component | Version |
+| --- | --- |
+| Isaac Sim | 5.1.0 |
+| Isaac Lab | commit [`f4aa17f87e2`](https://github.com/isaac-sim/IsaacLab/commit/f4aa17f87e2e5db5484f0b5974918573e8918ce2) (branch `archive/main-2.x`, version 2.3.2) |
+| Python | 3.11 |
+| PyTorch | 2.7.0 (CUDA 12.8), installed with Isaac Lab |
+| rsl_rl | 5.4.0 with HIM / AMP additions, included in `source/rsl_rl/` |
+
+Tested on Ubuntu with an RTX 3090 (driver 580).
+
+## Installation
+
+1. Install Isaac Sim and Isaac Lab (see the
+   [Isaac Lab pip installation guide](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/pip_installation.html)):
+
+   ```bash
+   conda create -n env_isaaclab python=3.11 -y
+   conda activate env_isaaclab
+   pip install "isaacsim[all,extscache]==5.1.0" --extra-index-url https://pypi.nvidia.com
+
+   git clone https://github.com/isaac-sim/IsaacLab.git
+   cd IsaacLab
+   git checkout f4aa17f87e2
+   ./isaaclab.sh --install
+   cd ..
+   ```
+
+   Isaac Lab is used unmodified. Its current `main` (3.x) is not compatible; use the commit above.
+
+2. Install this project in the same environment. Install `source/rsl_rl` after Isaac Lab, so it replaces the
+   `rsl-rl-lib` that Isaac Lab installs:
+
+   ```bash
+   git clone https://github.com/micchang002/legged_lab_tasks.git
+   cd legged_lab_tasks
+   pip install -e source/rsl_rl -e source/legged_lab_tasks
+   python scripts/list_envs.py            # lists the tasks below
+   ```
 
 ## Tasks
 
-Task IDs are unchanged from when the tasks lived inside Isaac Lab, so existing commands keep working.
+| Package (`tasks/manager_based/locomotion/`) | Task IDs (each also has a `-Play-v0` variant) | Iterations |
+| --- | --- | --- |
+| `go2_him` | `Isaac-Velocity-Rough-Unitree-Go2-HIM-v0` | 15000 |
+| `a1_him` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` | 15000 |
+| `go1_him` | `Isaac-Velocity-Rough-Unitree-Go1-HIM-v0` | 5000 |
+| `g1_him` | `Isaac-Velocity-Rough-G1-HIM-v0` | 3000 |
+| `h2_him` | `Isaac-Velocity-Rough-Unitree-H2-HIM-v0`, `Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0` | 5000 |
+| | `Isaac-Velocity-Flat-Unitree-H2-HIM-v0` | 1500 |
+| `h2_track` | `Isaac-Tracking-Flat-Unitree-H2-FlashStep-v0`, `Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-v0` | 10000 |
 
-| Package (`tasks/manager_based/locomotion/`) | Task IDs (each also has a `-Play-v0` variant) |
-| --- | --- |
-| `go2_him` | `Isaac-Velocity-Rough-Unitree-Go2-HIM-v0` |
-| `a1_him` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` |
-| `go1_him` | `Isaac-Velocity-Rough-Unitree-Go1-HIM-v0` |
-| `g1_him` | `Isaac-Velocity-Rough-G1-HIM-v0` |
-| `h2_him` | `Isaac-Velocity-Rough-Unitree-H2-HIM-v0`, `Isaac-Velocity-Flat-Unitree-H2-HIM-v0`, `Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0` |
-| `h2_track` | `Isaac-Tracking-Flat-Unitree-H2-FlashStep-v0`, `Isaac-Tracking-Flat-Unitree-H2-FlashStepDance-v0` |
+`a1_him` and `h2_him` build on `go2_him`, and `h2_track` builds on `h2_him`.
 
-`a1_him` and `h2_him` build on `go2_him`, and `h2_track` builds on `h2_him`, through relative imports, so keep
-these packages side by side. Robot configurations that are not in `isaaclab_assets` (`H2_CFG`) live in
-`legged_lab_tasks/assets/`.
+## Training and evaluation
+
+Run from the project root; runs are written to `logs/rsl_rl/<experiment>/<date_time>/`:
+
+```bash
+python scripts/rsl_rl/train.py --task Isaac-Velocity-Rough-Unitree-Go2-HIM-v0 --num_envs 4096 --seed 42 --headless
+python scripts/rsl_rl/play.py  --task Isaac-Velocity-Rough-Unitree-Go2-HIM-Play-v0 --num_envs 16
+```
+
+`play.py` loads the latest checkpoint of the task's experiment (`--load_run` / `--checkpoint` select another) and
+exports the policy to `exported/` in the run folder. Resume training with `--resume --load_run <date_time>`.
+
+GPU physics is not bit-exact across GPUs and driver versions, so the same seed gives similar, not identical,
+training curves on other machines.
+
+Other scripts:
+
+```bash
+python scripts/zero_agent.py --task Isaac-Velocity-Flat-Unitree-H2-HIM-v0 --num_envs 4    # check an environment
+python scripts/demos/replay_h2_reference_motion.py --csv <clip.csv>                     # view an H2 reference clip
+python -m pytest source/legged_lab_tasks/test source/rsl_rl/tests
+```
 
 ## Layout
 
 ```text
-scripts/rsl_rl/          train.py / play.py (from the template) + collect_go2_hop_amp.py
+scripts/rsl_rl/          train.py, play.py
 scripts/tools/           h2_csv_to_npz.py (H2 tracking reference .npz)
 scripts/demos/           replay_h2_reference_motion.py
+source/rsl_rl/           rsl_rl with the HIM / AMP algorithms (see below)
 source/legged_lab_tasks/
   legged_lab_tasks/assets/                     H2_CFG
+  legged_lab_tasks/data/                       robot USD and reference motions (sources and licenses in its README)
   legged_lab_tasks/tasks/manager_based/locomotion/<task>/
-  test/                                        go2_him / AMP tests
+  test/
 logs/rsl_rl/<experiment>/                      training runs (git-ignored)
-patches/isaaclab_upstream_edits.patch          old local edits of Isaac Lab files (see below)
 ```
 
-## External dependencies
+## rsl_rl
 
-- Isaac Lab at `~/IsaacLab` (conda env `env_isaaclab`).
-- The rsl_rl fork at `~/rsl_rl` (installed editable): HIM / AMP algorithms and actors.
-- Data outside this repository: H2 USD `~/Downloads/H2/H2.usd`, Go2 AMP clips `~/WM_loco/datasets/go2_him_motions`,
-  A1 clips `~/WM_loco/third_party/WMP/datasets/mocap_motions`, H2 clips `~/soma-retargeter/output/h2_retarget`.
-- MuJoCo sim2sim: `~/go2_him_sim2sim` reads checkpoints from `logs/rsl_rl/` of this project
-  (override with `LEGGED_LAB=/path/to/legged_lab_tasks`).
+`source/rsl_rl/` is [leggedrobotics/rsl_rl](https://github.com/leggedrobotics/rsl_rl) at commit `afa0cb0` (v5.4.0)
+with these additions: `HIMPPO` and `AMPPPO` (`algorithms/`), `HIMActor` and `HIMDepthActor` (`models/`), the HIM
+estimator and AMP discriminator (`modules/`), and the HIM rollout storage and AMP replay buffer (`storage/`). The
+package keeps the name `rsl-rl-lib`. It is licensed under BSD-3-Clause (`source/rsl_rl/LICENSE`).
 
-## Installation
+## Data
 
-```bash
-conda activate env_isaaclab
-python -m pip install -e source/legged_lab_tasks
-python scripts/list_envs.py            # lists the tasks above
-```
+The H2 USD and all AMP / tracking reference clips are in `source/legged_lab_tasks/legged_lab_tasks/data/`, and the
+code finds them through `legged_lab_tasks.data.DATA_DIR`. No downloads are needed. Sources and licenses are listed in
+[its README](source/legged_lab_tasks/legged_lab_tasks/data/README.md).
 
-## Usage
+## License
 
-Run everything from the project root, so that runs are written to `./logs/rsl_rl/`:
-
-```bash
-python scripts/rsl_rl/train.py --task Isaac-Velocity-Rough-Unitree-Go2-HIM-v0 --num_envs 4096 --headless
-python scripts/rsl_rl/play.py  --task Isaac-Velocity-Rough-Unitree-Go2-HIM-Play-v0 --num_envs 16
-python scripts/zero_agent.py   --task Isaac-Velocity-Flat-Unitree-H2-HIM-v0 --num_envs 4
-python -m pytest source/legged_lab_tasks/test
-```
-
-## History: moving out of Isaac Lab
-
-The tasks were developed inside `~/IsaacLab/source/isaaclab_tasks/.../locomotion/velocity/config/` and moved here
-on 2026-10-25. The full previous state of Isaac Lab (these tasks, plus `g1_amp`, `go1_attention`, `ur5_anymal_c`,
-`hl_ur5_anymal_c`, `pull_rod`, demo scripts and `policy_demos`) is kept on the Isaac Lab branch `archive/pre-split`.
-
-- The moved tasks resolve to the same environment and agent configurations as before (verified by diffing the
-  resolved configs of all 18 task IDs).
-- Some of them relied on local edits of shared Isaac Lab files. Those values are now set in the task configs
-  (friction randomization in `h2_him`, `g1_him`, `go1_him`; command ranges and hip pose in `go1_him`).
-- The other local edits of Isaac Lab files (reward weights of upstream tasks, Franka lift/reach/stack, TacSL demo,
-  sim2sim transfer, ...) are in `patches/isaaclab_upstream_edits.patch`; apply them in `~/IsaacLab` with
-  `git apply` if needed.
-- Module paths in the old runs' `logs/rsl_rl/*/*/params/*.yaml` were rewritten to `legged_lab_tasks...`; the
-  originals are in `logs/params_backup_pre_split.tar.gz`.
-
-## Set up IDE (Optional)
-
-To setup the IDE, please follow these instructions:
-
-- Run VSCode Tasks, by pressing `Ctrl+Shift+P`, selecting `Tasks: Run Task` and running the `setup_python_env` in the drop down menu.
-  When running this task, you will be prompted to add the absolute path to your Isaac Sim installation.
-
-If everything executes correctly, it should create a file .python.env in the `.vscode` directory.
-The file contains the python paths to all the extensions provided by Isaac Sim and Omniverse.
-This helps in indexing all the python modules for intelligent suggestions while writing code.
-
-## Setup as Omniverse Extension (Optional)
-
-We provide an example UI extension that will load upon enabling your extension defined in `source/legged_lab_tasks/legged_lab_tasks/ui_extension_example.py`.
-
-To enable your extension, follow these steps:
-
-1. **Add the search path of this project/repository** to the extension manager:
-    - Navigate to the extension manager using `Window` -> `Extensions`.
-    - Click on the **Hamburger Icon**, then go to `Settings`.
-    - In the `Extension Search Paths`, enter the absolute path to the `source` directory of this project/repository.
-    - If not already present, in the `Extension Search Paths`, enter the path that leads to Isaac Lab's extension directory directory (`IsaacLab/source`)
-    - Click on the **Hamburger Icon**, then click `Refresh`.
-
-2. **Search and enable your extension**:
-    - Find your extension under the `Third Party` category.
-    - Toggle it to enable your extension.
+BSD-3-Clause, see [LICENSE](LICENSE). The vendored rsl_rl and the data have their own licenses, listed above.
 
 ## Code formatting
 
-We have a pre-commit template to automatically format your code.
-To install pre-commit:
-
 ```bash
 pip install pre-commit
-```
-
-Then you can run pre-commit with:
-
-```bash
 pre-commit run --all-files
-```
-
-## Troubleshooting
-
-### Pylance Missing Indexing of Extensions
-
-In some VsCode versions, the indexing of part of the extensions is missing.
-In this case, add the path to your extension in `.vscode/settings.json` under the key `"python.analysis.extraPaths"`.
-
-```json
-{
-    "python.analysis.extraPaths": [
-        "<path-to-ext-repo>/source/legged_lab_tasks"
-    ]
-}
-```
-
-### Pylance Crash
-
-If you encounter a crash in `pylance`, it is probable that too many files are indexed and you run out of memory.
-A possible solution is to exclude some of omniverse packages that are not used in your project.
-To do so, modify `.vscode/settings.json` and comment out packages under the key `"python.analysis.extraPaths"`
-Some examples of packages that can likely be excluded are:
-
-```json
-"<path-to-isaac-sim>/extscache/omni.anim.*"         // Animation packages
-"<path-to-isaac-sim>/extscache/omni.kit.*"          // Kit UI tools
-"<path-to-isaac-sim>/extscache/omni.graph.*"        // Graph UI tools
-"<path-to-isaac-sim>/extscache/omni.services.*"     // Services tools
-...
 ```

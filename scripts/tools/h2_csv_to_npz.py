@@ -11,8 +11,8 @@ kinematically on the Isaac Lab H2 (states written, no physics) to record every b
 .. code-block:: bash
 
     python scripts/tools/h2_csv_to_npz.py --headless \
-        --input_file ~/soma-retargeter/output/h2_retarget/flash_step.csv \
-        --output_file ~/soma-retargeter/output/h2_retarget/flash_step.npz
+        --input_file source/legged_lab_tasks/legged_lab_tasks/data/motions/h2_retarget/flash_step.csv \
+        --output_file source/legged_lab_tasks/legged_lab_tasks/data/motions/h2_retarget/flash_step.npz
 """
 
 import argparse

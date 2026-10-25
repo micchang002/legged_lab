@@ -22,7 +22,7 @@ from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description="Replay an H2 reference motion CSV on a fixed-base H2.")
 parser.add_argument(
-    "--csv", type=str, default="/home/micchang002/soma-retargeter/output/h2_retarget/h2_v3.csv"
+    "--csv", type=str, default="source/legged_lab_tasks/legged_lab_tasks/data/motions/h2_retarget/walk_forward.csv"
 )
 parser.add_argument("--fps", type=float, default=30.0, help="Frame rate of the CSV (that of the source BVH).")
 parser.add_argument("--speed", type=float, default=1.0, help="Playback speed factor.")

@@ -9,11 +9,12 @@ from __future__ import annotations
 
 from isaaclab.utils import configclass
 
+from legged_lab_tasks.data import DATA_DIR
 from legged_lab_tasks.tasks.manager_based.locomotion.go2_him.agents.rsl_rl_him_cfg import Go2HIMRoughRunnerCfg
 
 from ..rough_env_cfg import A1_MOTION_JOINTS
 
-A1_MOTION_DIR = "/home/micchang002/WM_loco/third_party/WMP/datasets/mocap_motions"
+A1_MOTION_DIR = str(DATA_DIR / "motions" / "a1_wmp")
 """WMP's A1 clips (hop1, hop2, trot1, trot2), stored in FL, FR, RL, RR leg order."""
 
 

@@ -12,6 +12,8 @@ a single class, over the 21 actioned joints (``obs_dim = 2 * 21 + 6 = 48``). AMP
 angles, root-frame velocities) do not depend on the canonicalization or the ground offset of the tracking reference.
 """
 
+from legged_lab_tasks.data import DATA_DIR
+
 TRACK_ACTION_JOINTS = [
     *(f"{side}_{joint}_joint" for side in ("left", "right") for joint in (
         "hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll",
@@ -26,7 +28,7 @@ TRACK_ACTION_JOINTS = [
 TRACK_LOCKED_JOINTS = ["head_.*_joint", ".*_shoulder_yaw_joint", ".*_wrist_.*_joint"]
 """Joints locked at 0 (regex), in the environment and in the tracking reference."""
 
-TRACK_MOTION_DIR = "/home/micchang002/soma-retargeter/output/h2_retarget"
+TRACK_MOTION_DIR = str(DATA_DIR / "motions" / "h2_retarget")
 TRACK_MOTION_NAME = "flash_step"
 TRACK_MOTION_NPZ = f"{TRACK_MOTION_DIR}/{TRACK_MOTION_NAME}.npz"
 """Tracking reference made from the CSV by ``scripts/tools/h2_csv_to_npz.py``."""

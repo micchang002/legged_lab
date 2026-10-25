@@ -14,13 +14,14 @@ import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
 
+from legged_lab_tasks.data import DATA_DIR
+
 ##
 # Configuration
 ##
 
-# Local path to the H2 humanoid asset (custom robot, not on the Nucleus server).
-# Move the asset into the project's assets tree and update this path if you relocate it.
-H2_USD_PATH = "/home/micchang002/Downloads/H2/H2.usd"
+# Unitree's H2 USD (not on the Nucleus server), shipped in the project's data folder.
+H2_USD_PATH = str(DATA_DIR / "robots" / "unitree_h2" / "H2.usd")
 
 H2_CFG = ArticulationCfg(
     spawn=sim_utils.UsdFileCfg(

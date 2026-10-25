@@ -11,7 +11,7 @@ title = "Legged Lab Tasks"
 author = "micchang002"
 maintainer = "micchang002"
 description="HIM + AMP locomotion and motion-tracking tasks (Go2, A1, Go1, G1, H2) for Isaac Lab"
-repository = "https://github.com/isaac-sim/IsaacLab.git"
+repository = "https://github.com/micchang002/legged_lab_tasks.git"
 keywords = ["isaaclab", "locomotion", "him", "amp", "unitree"]
 
 [dependencies]

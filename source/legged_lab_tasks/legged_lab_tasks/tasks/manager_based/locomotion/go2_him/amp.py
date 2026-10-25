@@ -19,7 +19,8 @@ import torch
 from torch import nn
 
 MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FR", "FL", "RR", "RL") for joint in ("hip", "thigh", "calf")]
-DEFAULT_MOTION_DIR = "/home/micchang002/WM_loco/datasets/go2_him_motions"
+# Resolved from this file rather than ``legged_lab_tasks.data``, which would import the package (and the simulator).
+DEFAULT_MOTION_DIR = str(Path(__file__).resolve().parents[4] / "data" / "motions" / "go2_him")
 
 
 def motion_observation(data, joint_ids):

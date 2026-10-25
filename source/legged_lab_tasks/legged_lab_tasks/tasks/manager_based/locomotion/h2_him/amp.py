@@ -30,6 +30,8 @@ import torch
 from scipy.spatial.transform import Rotation
 from torch.nn import functional as F
 
+from legged_lab_tasks.data import DATA_DIR
+
 from ..go2_him.amp import WMPAMP, MotionLibrary
 
 AMP_MOTION_JOINTS = [
@@ -48,7 +50,7 @@ AMP_MOTION_JOINTS = [
     )
 ]
 
-AMP_MOTION_DIR = "/home/micchang002/soma-retargeter/output/h2_retarget"
+AMP_MOTION_DIR = str(DATA_DIR / "motions" / "h2_retarget")
 AMP_MOTION_FILES = {
     "walk_forward": [f"{AMP_MOTION_DIR}/walk_forward.csv"],
     "stair_up": [f"{AMP_MOTION_DIR}/stair_up.csv"],

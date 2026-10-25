@@ -1,0 +1,98 @@
+{
+  "format": "61-column AMP frames, leg order FR, FL, RR, RL (go2_him MotionLibrary)",
+  "frames_per_file": 501,
+  "files": {
+    "hop1.txt": {
+      "terrain": "gap",
+      "method": "window of one continuous physics episode",
+      "source": "/home/micchang002/WM_loco/outputs/go2_mujoco_gaits/gap050_chain/env00_episode000.npz",
+      "source_sha256": "0d49169b58920c1d2ebdab0222f89931a56116e62ff5b2f0505a4dacdf5c4cf3",
+      "start": 0,
+      "stop": 501,
+      "hops": 5,
+      "frames": 501,
+      "seconds": 10.0,
+      "accepted_select_gaits_clips": 5,
+      "select_gaits_coverage": 0.36127744510978044
+    },
+    "hop2.txt": {
+      "terrain": "climb",
+      "method": "single-leap physics episodes joined at standstill",
+      "join_blend_seconds": 0.2,
+      "cycles": [
+        {
+          "run": "climb045_s15",
+          "frames": [
+            10,
+            110
+          ]
+        },
+        {
+          "run": "climb045_s3",
+          "frames": [
+            10,
+            110
+          ]
+        },
+        {
+          "run": "climb045_s16",
+          "frames": [
+            10,
+            108
+          ]
+        },
+        {
+          "run": "climb045_s15",
+          "frames": [
+            10,
+            110
+          ]
+        },
+        {
+          "run": "climb045_s3",
+          "frames": [
+            10,
+            110
+          ]
+        },
+        {
+          "run": "climb045_s16",
+          "frames": [
+            10,
+            108
+          ]
+        }
+      ],
+      "frames": 501,
+      "seconds": 10.0,
+      "accepted_select_gaits_clips": 5,
+      "select_gaits_coverage": 0.4171656686626746
+    },
+    "trot1.txt": {
+      "terrain": "flat",
+      "method": "window of one continuous physics episode",
+      "source": "/home/micchang002/WM_loco/outputs/go2_mujoco_gaits/flat_v06_long/env00_episode000.npz",
+      "source_sha256": "b462f1b54bc77f53eb2f061bc801fc070eb563991e1ba49902be3ae743b85f7c",
+      "start": 25,
+      "stop": 526,
+      "hops": null,
+      "frames": 501,
+      "seconds": 10.0,
+      "accepted_select_gaits_clips": 4,
+      "select_gaits_coverage": 1.0
+    },
+    "trot2.txt": {
+      "terrain": "stair",
+      "method": "window of one continuous physics episode",
+      "source": "/home/micchang002/WM_loco/outputs/go2_mujoco_gaits/stair_r12_long/env00_episode000.npz",
+      "source_sha256": "1f6ff8c87262456264a8e3e2abf40d9e10b9d79714e2e96552d60033141aefb9",
+      "start": 112,
+      "stop": 613,
+      "hops": null,
+      "frames": 501,
+      "seconds": 10.0,
+      "accepted_select_gaits_clips": 5,
+      "select_gaits_coverage": 0.9321357285429142
+    }
+  }
+}
