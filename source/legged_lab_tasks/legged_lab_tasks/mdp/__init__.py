@@ -15,7 +15,9 @@ from .commands import TerrainAwareVelocityCommand, TerrainAwareVelocityCommandCf
 from .curriculums import zero_velocity_command_curriculum  # noqa: F401
 from .events import (  # noqa: F401
     lock_joints,
+    push_by_setting_xy_velocity,
     randomize_camera_mount,
+    randomize_friction_coefficient,
     randomize_pd_gains_and_motor_strength,
     reset_root_state_wmp,
 )

@@ -128,3 +128,46 @@ def reset_root_state_wmp(
         reset_root_state_uniform(env, free_ids, pose_range, velocity_range, asset_cfg)
     if len(center_ids):
         reset_root_state_uniform(env, center_ids, {**pose_range, "y": (0.0, 0.0)}, velocity_range, asset_cfg)
+
+
+def randomize_friction_coefficient(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    friction_range: tuple[float, float],
+    restitution_range: tuple[float, float] = (0.0, 0.0),
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+):
+    """WMP friction randomization: one friction coefficient per env, used as both the static and the dynamic
+    friction of all the asset's collision shapes (Isaac Gym's single ``friction``), and one restitution per env.
+
+    Unlike :class:`~isaaclab.envs.mdp.randomize_rigid_body_material`, the shapes of an env share one material, and
+    static and dynamic friction are equal. Writes the materials through CPU buffers: use it in ``startup`` mode.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    env_ids = torch.arange(env.scene.num_envs) if env_ids is None else env_ids.cpu()
+    materials = asset.root_physx_view.get_material_properties()
+    friction = math_utils.sample_uniform(*friction_range, (len(env_ids), 1), device="cpu")
+    restitution = math_utils.sample_uniform(*restitution_range, (len(env_ids), 1), device="cpu")
+    materials[env_ids, :, 0] = friction
+    materials[env_ids, :, 1] = friction
+    materials[env_ids, :, 2] = restitution
+    asset.root_physx_view.set_material_properties(materials, env_ids)
+
+
+def push_by_setting_xy_velocity(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    velocity_range: tuple[float, float],
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+):
+    """WMP ``_push_robots``: set the root x and y velocity (world frame) to ``U(velocity_range)``.
+
+    Unlike :func:`~isaaclab.envs.mdp.push_by_setting_velocity`, which adds the sample to the current velocity, the
+    planar velocity is replaced; the vertical and angular velocities are kept.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    if env_ids is None:
+        env_ids = torch.arange(env.scene.num_envs, device=asset.device)
+    vel_w = asset.data.root_vel_w[env_ids].clone()
+    vel_w[:, :2] = math_utils.sample_uniform(*velocity_range, (len(env_ids), 2), device=asset.device)
+    asset.write_root_velocity_to_sim(vel_w, env_ids=env_ids)
