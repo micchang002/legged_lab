@@ -12,8 +12,9 @@ On top of the standard Isaac Lab A1 rough-terrain setup this config adds:
 - **Commands** (WMP ``a1_amp``): forward speeds in ``[0.0, 0.8]``, below 0.2 m/s set to 0 (stand); a yaw rate that
   steers back to world +X, the direction of every WMP course, except on rough flat ground, where a sampled yaw rate is
   held for 10 s; tracking uses the WMP ``a1_amp`` clipped exponential reward.
-- **Terrains**: the WMP ``a1_amp`` terrain curriculum and proportions (see :mod:`legged_lab_tasks.terrains`), with
-  WMP's spawn rule (no y offset on gap and tilt tiles).
+- **Terrains**: the WMP ``a1_amp`` terrain curriculum (see :mod:`legged_lab_tasks.terrains`) with WMP's 20 columns
+  plus one more tilt and one more crawl column (:data:`A1_TERRAIN_COLUMNS`), and WMP's spawn rule (no y offset on gap
+  and tilt tiles).
 - **Terminations**: WMP ``a1_amp``'s trunk contact, fall and velocity-violation rules.
 - **Rewards**: WMP ``a1_amp`` terms mixed with RENet terms (see :class:`A1ParkourRewardsCfg`), with the summed task
   reward clipped at zero (WMP ``only_positive_rewards``).
@@ -56,6 +57,20 @@ from isaaclab_assets.robots.unitree import UNITREE_A1_CFG  # isort: skip
 from legged_lab_tasks import mdp
 from legged_lab_tasks.assets import NoisyIdealPDActuatorCfg
 from legged_lab_tasks.terrains import wmp_terrain_cfg
+
+A1_TERRAIN_COLUMNS = {
+    "slope": 1,
+    "stairs_up": 3,
+    "stairs_down": 3,
+    "gap": 5,
+    "pit": 5,
+    "tilt": 2,
+    "crawl": 2,
+    "rough_flat": 1,
+}
+"""Columns per WMP terrain kind: WMP ``a1_amp``'s 20 columns plus one more tilt and one more crawl column."""
+
+A1_NUM_TERRAIN_COLS = sum(A1_TERRAIN_COLUMNS.values())
 
 A1_MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FL", "FR", "RL", "RR") for joint in ("hip", "thigh", "calf")]
 """Joint order of WMP's A1 reference clips."""
@@ -361,8 +376,11 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
             asset_name="robot", joint_names=[".*"], scale=0.25, use_default_offset=True, latency_substeps=(0, 1)
         )
 
-        # WMP a1_amp terrain: 10 levels x 20 columns of 8 x 8 m tiles, start at level zero.
-        self.scene.terrain.terrain_generator = wmp_terrain_cfg()
+        # WMP a1_amp terrain: 10 levels x 22 columns (WMP's 20 + one tilt + one crawl) of 8 x 8 m tiles, start at
+        # level zero.
+        self.scene.terrain.terrain_generator = wmp_terrain_cfg(
+            num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS
+        )
         self.scene.terrain.max_init_terrain_level = 0
         # Stairs, pit blocks and tilt/crawl boxes create more contact patches than the base 10 * 2**15 buffer.
         self.sim.physx.gpu_max_rigid_patch_count = 2**20
@@ -476,7 +494,9 @@ class A1ParkourEnvCfg_PLAY(A1ParkourEnvCfg):
         self.scene.num_envs = 50
         self.scene.env_spacing = 2.5
         self.scene.terrain.max_init_terrain_level = None
-        self.scene.terrain.terrain_generator = wmp_terrain_cfg(num_rows=5)
+        self.scene.terrain.terrain_generator = wmp_terrain_cfg(
+            num_rows=5, num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS
+        )
         self.curriculum.terrain_levels = None
 
         # Disable observation noise for play (deterministic policy view).
