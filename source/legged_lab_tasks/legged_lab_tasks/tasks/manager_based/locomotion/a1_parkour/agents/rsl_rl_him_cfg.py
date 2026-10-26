@@ -34,6 +34,9 @@ class A1ParkourRunnerCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 15000
     save_interval = 100
     experiment_name = "a1_him_rough"
+    clip_actions = 6.0
+    """WMP a1_amp clips the raw actions at +-6 (joint targets within default +- 1.5 rad); the exported policy does not
+    include it, so clip the network output at deployment too."""
 
     # Use the modern actor/critic model configs instead of the deprecated `policy` config.
     policy = MISSING
