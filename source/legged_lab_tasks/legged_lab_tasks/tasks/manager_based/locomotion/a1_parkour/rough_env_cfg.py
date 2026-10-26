@@ -7,8 +7,8 @@
 
 On top of the standard Isaac Lab A1 rough-terrain setup this config adds:
 
-- **Robot**: :obj:`UNITREE_A1_CFG` with joint PD gains Kp 40, Kd 1 (WMP ``a1_amp``) and the A1's own motor limits
-  (33.5 Nm, 21 rad/s).
+- **Robot**: :obj:`UNITREE_A1_CFG` with WMP ``a1_amp``'s motors: explicit PD control with Kp 40, Kd 1, and torques
+  clipped at the WMP A1 URDF limits (hip 20 Nm, thigh / calf 30 Nm), without a torque-speed curve.
 - **Commands**: forward speeds in ``[0.3, 1.0]`` with world +X heading, following the direction of every WMP course;
   tracking uses the WMP ``a1_amp`` clipped exponential reward.
 - **Terrains**: the WMP ``a1_amp`` terrain curriculum and proportions (see :mod:`legged_lab_tasks.terrains`), with
@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import math
 
+from isaaclab.actuators import IdealPDActuatorCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -328,8 +329,29 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         # Reuse the standard A1 rough setup (robot, events, height scanner @ trunk).
         super().__post_init__()
 
-        legs = UNITREE_A1_CFG.actuators["base_legs"].replace(stiffness=40.0, damping=1.0)
-        self.scene.robot = UNITREE_A1_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot", actuators={"base_legs": legs})
+        # WMP a1_amp motors: PD torque clipped at the URDF effort limits (legged_gym _compute_torques), no torque-speed
+        # curve.
+        self.scene.robot = UNITREE_A1_CFG.replace(
+            prim_path="{ENV_REGEX_NS}/Robot",
+            actuators={
+                "hips": IdealPDActuatorCfg(
+                    joint_names_expr=[".*_hip_joint"],
+                    effort_limit=20.0,
+                    velocity_limit=52.4,
+                    stiffness=40.0,
+                    damping=1.0,
+                    friction=0.0,
+                ),
+                "thighs_calves": IdealPDActuatorCfg(
+                    joint_names_expr=[".*_thigh_joint", ".*_calf_joint"],
+                    effort_limit=30.0,
+                    velocity_limit=28.6,
+                    stiffness=40.0,
+                    damping=1.0,
+                    friction=0.0,
+                ),
+            },
+        )
 
         # WMP a1_amp terrain: 10 levels x 20 columns of 8 x 8 m tiles, start at level zero.
         self.scene.terrain.terrain_generator = wmp_terrain_cfg()
