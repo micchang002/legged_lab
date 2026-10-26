@@ -77,7 +77,7 @@ HISTORY_LENGTH = 10
 DEPTH_CAMERA_POS = (0.27, 0.0, 0.03)
 """Nominal camera position in the A1 ``trunk`` frame (m), from WMP ``a1_amp``. Match this to the real mount."""
 
-DEPTH_CAMERA_PITCH_DEG = 30.0
+DEPTH_CAMERA_PITCH_DEG = 5.0
 """Nominal downward pitch of the camera (deg). Match this to the real mount."""
 
 DEPTH_RAW_WIDTH, DEPTH_RAW_HEIGHT = 106, 60
@@ -228,7 +228,7 @@ class A1ParkourRewardsCfg:
         params={"command_name": "base_velocity", "std": math.sqrt(0.15), "clip": 0.1},
     )
     track_ang_vel_z_exp = RewTerm(
-        func=mdp.track_ang_vel_z_exp, weight=0.5, params={"command_name": "base_velocity", "std": math.sqrt(0.15)}
+        func=mdp.track_ang_vel_z_exp, weight=1.0, params={"command_name": "base_velocity", "std": math.sqrt(0.15)}
     )
 
     stuck = RewTerm(func=mdp.stuck, weight=-1.0, params={"command_name": "base_velocity", "command_threshold": 0.1})
@@ -273,7 +273,7 @@ class A1ParkourRewardsCfg:
             # edge band (WMP): the cell below each step > 0.75 * 0.1 m, widened by 1 cell on each side along x;
             # edge_side="high", dilation=0 keeps only the walkable top cell of every lip, `resolution` wide
             "slope_threshold": 0.75,
-            "resolution": 0.02,  # mask cell size (m); None: the terrain's 0.1 m grid
+            "resolution": 0.05,  # mask cell size (m); None: the terrain's 0.1 m grid
             "edge_side": "low",
             "dilation": 1,
             "curriculum": (4000, 10000, 0.1, 1.0),
@@ -295,7 +295,7 @@ class A1ParkourRewardsCfg:
     # at 0.3 m each; at -5, one foot 0.2 m down costs as much as one feet_edge contact.
     feet_below_gap = RewTerm(
         func=mdp.FeetBelowGap,
-        weight=-2.5,
+        weight=-10.0,
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*_foot"),
             "terrain_names": ("gap",),
