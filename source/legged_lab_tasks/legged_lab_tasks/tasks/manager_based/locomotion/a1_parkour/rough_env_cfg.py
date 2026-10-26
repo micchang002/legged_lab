@@ -9,8 +9,9 @@ On top of the standard Isaac Lab A1 rough-terrain setup this config adds:
 
 - **Robot**: :obj:`UNITREE_A1_CFG` with WMP ``a1_amp``'s motors: explicit PD control with Kp 40, Kd 1, and torques
   clipped at the WMP A1 URDF limits (hip 20 Nm, thigh / calf 30 Nm), without a torque-speed curve.
-- **Commands**: forward speeds in ``[0.3, 1.0]`` with world +X heading, following the direction of every WMP course;
-  tracking uses the WMP ``a1_amp`` clipped exponential reward.
+- **Commands** (WMP ``a1_amp``): forward speeds in ``[0.0, 0.8]``, below 0.2 m/s set to 0 (stand); a yaw rate that
+  steers back to world +X, the direction of every WMP course, except on rough flat ground, where a sampled yaw rate is
+  held for 10 s; tracking uses the WMP ``a1_amp`` clipped exponential reward.
 - **Terrains**: the WMP ``a1_amp`` terrain curriculum and proportions (see :mod:`legged_lab_tasks.terrains`), with
   WMP's spawn rule (no y offset on gap and tilt tiles).
 - **Terminations**: WMP ``a1_amp``'s trunk contact, fall and velocity-violation rules.
@@ -359,8 +360,11 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         # Stairs, pit blocks and tilt/crawl boxes create more contact patches than the base 10 * 2**15 buffer.
         self.sim.physx.gpu_max_rigid_patch_count = 2**20
 
-        # Every WMP course runs along world +X (WMP a1_amp also uses heading 0).
-        self.commands.base_velocity = mdp.UniformVelocityCommandCfg(
+        # WMP a1_amp commands, resampled every 10 s. Every WMP course runs along world +X: the yaw rate steers back to
+        # heading 0 (clip(0.5 * heading error, -1, 1)) on all terrains except rough_flat, where a yaw rate sampled from
+        # ang_vel_z is held for the interval, so the policy learns commanded turning there. Forward speeds below
+        # 0.2 m/s are set to 0 (about a quarter of the robots stand).
+        self.commands.base_velocity = mdp.TerrainAwareVelocityCommandCfg(
             asset_name="robot",
             resampling_time_range=(10.0, 10.0),
             rel_standing_envs=0.0,
@@ -368,9 +372,11 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
             heading_command=True,
             heading_control_stiffness=0.5,
             debug_vis=True,
-            ranges=mdp.UniformVelocityCommandCfg.Ranges(
-                lin_vel_x=(0.3, 1.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
+            ranges=mdp.TerrainAwareVelocityCommandCfg.Ranges(
+                lin_vel_x=(0.0, 0.8), lin_vel_y=(0.0, 0.0), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
             ),
+            free_yaw_terrain_names=["rough_flat"],
+            min_lin_vel_norm=0.2,
         )
 
         # -- rewards
