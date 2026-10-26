@@ -182,8 +182,18 @@ class WMPTerrainCfg(HfTerrainBaseCfg):
     """Number of curriculum rows; the difficulty is snapped to ``row / num_levels`` as in WMP."""
 
 
-def wmp_terrain_cfg(num_rows: int = 10, num_cols: int = 20) -> TerrainGeneratorCfg:
-    """WMP ``a1_amp`` terrain generator: 8 x 8 m tiles, trimesh with a 0.75 slope threshold, 25 m border."""
+def wmp_terrain_cfg(
+    num_rows: int = 10, num_cols: int = 20, proportions: dict[str, float] | None = None
+) -> TerrainGeneratorCfg:
+    """WMP ``a1_amp`` terrain generator: 8 x 8 m tiles, trimesh with a 0.75 slope threshold, 25 m border.
+
+    ``proportions`` maps terrain kinds (keys of :data:`TERRAIN_PROPORTIONS`) to their share of the columns (normalized
+    by the generator); default: WMP's :data:`TERRAIN_PROPORTIONS`.
+    """
+    proportions = TERRAIN_PROPORTIONS if proportions is None else proportions
+    unknown = set(proportions) - set(TERRAIN_PROPORTIONS)
+    if unknown:
+        raise ValueError(f"Unknown WMP terrain kinds {sorted(unknown)}. Available: {list(TERRAIN_PROPORTIONS)}.")
     return TerrainGeneratorCfg(
         seed=42,
         size=(8.0, 8.0),
@@ -196,7 +206,7 @@ def wmp_terrain_cfg(num_rows: int = 10, num_cols: int = 20) -> TerrainGeneratorC
         curriculum=True,
         use_cache=False,
         sub_terrains={
-            name: WMPTerrainCfg(kind=name, proportion=p, num_levels=num_rows)
-            for name, p in TERRAIN_PROPORTIONS.items()
+            name: WMPTerrainCfg(kind=name, proportion=float(p), num_levels=num_rows)
+            for name, p in proportions.items()
         },
     )
