@@ -11,6 +11,7 @@ package that re-exports the shared terms they use.
 
 from isaaclab_tasks.manager_based.locomotion.velocity.mdp import *  # noqa: F401, F403
 
+from .actions import DelayedJointPositionAction, DelayedJointPositionActionCfg  # noqa: F401
 from .commands import TerrainAwareVelocityCommand, TerrainAwareVelocityCommandCfg  # noqa: F401
 from .curriculums import zero_velocity_command_curriculum  # noqa: F401
 from .events import (  # noqa: F401
