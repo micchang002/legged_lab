@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import math
 
-from isaaclab.actuators import IdealPDActuatorCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -55,6 +54,7 @@ from isaaclab_tasks.manager_based.locomotion.velocity.velocity_env_cfg import My
 from isaaclab_assets.robots.unitree import UNITREE_A1_CFG  # isort: skip
 
 from legged_lab_tasks import mdp
+from legged_lab_tasks.assets import NoisyIdealPDActuatorCfg
 from legged_lab_tasks.terrains import wmp_terrain_cfg
 
 A1_MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FL", "FR", "RL", "RR") for joint in ("hip", "thigh", "calf")]
@@ -335,23 +335,30 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         self.scene.robot = UNITREE_A1_CFG.replace(
             prim_path="{ENV_REGEX_NS}/Robot",
             actuators={
-                "hips": IdealPDActuatorCfg(
+                "hips": NoisyIdealPDActuatorCfg(
                     joint_names_expr=[".*_hip_joint"],
                     effort_limit=20.0,
                     velocity_limit=52.4,
                     stiffness=40.0,
                     damping=1.0,
                     friction=0.0,
+                    strength_range=(0.8, 1.2),  # WMP randomize_motor_strength, every physics step
                 ),
-                "thighs_calves": IdealPDActuatorCfg(
+                "thighs_calves": NoisyIdealPDActuatorCfg(
                     joint_names_expr=[".*_thigh_joint", ".*_calf_joint"],
                     effort_limit=30.0,
                     velocity_limit=28.6,
                     stiffness=40.0,
                     damping=1.0,
                     friction=0.0,
+                    strength_range=(0.8, 1.2),
                 ),
             },
+        )
+
+        # WMP action latency: each policy step, the first 0 or 1 physics step (0-5 ms) keeps the previous targets.
+        self.actions.joint_pos = mdp.DelayedJointPositionActionCfg(
+            asset_name="robot", joint_names=[".*"], scale=0.25, use_default_offset=True, latency_substeps=(0, 1)
         )
 
         # WMP a1_amp terrain: 10 levels x 20 columns of 8 x 8 m tiles, start at level zero.
@@ -386,6 +393,12 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         self.events.reset_base.func = mdp.reset_root_state_wmp
         self.events.reset_base.params["pose_range"] = {"x": (-1.0, 1.0), "y": (-1.0, 1.0), "yaw": (0.0, 0.0)}
         self.events.reset_base.params["centerline_terrain_names"] = ("gap", "tilt")
+        # WMP reset: random base velocity (all 6 components) and joints at U(0.5, 1.5) x default
+        self.events.reset_base.params["velocity_range"] = {
+            key: (-0.5, 0.5) for key in ("x", "y", "z", "roll", "pitch", "yaw")
+        }
+        self.events.reset_robot_joints.params["position_range"] = (0.5, 1.5)
+        self.events.reset_robot_joints.params["velocity_range"] = (0.0, 0.0)
         # -- events: camera mounting-pose randomization (+-1 cm, +-5 deg pitch/yaw)
         self.events.randomize_camera_mount = EventTerm(
             func=mdp.randomize_camera_mount,
@@ -398,8 +411,51 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
                 "angle_range_deg": 5.0,
             },
         )
-        self.events.physics_material.params["static_friction_range"] = (0.6, 1.2)
-        self.events.physics_material.params["dynamic_friction_range"] = (0.4, 1.2)
+        # -- events: WMP a1_amp domain randomization
+        # one friction coefficient per robot (static = dynamic, all shapes), no restitution
+        self.events.physics_material = EventTerm(
+            func=mdp.randomize_friction_coefficient,
+            mode="startup",
+            params={"friction_range": (0.5, 2.0), "restitution_range": (0.0, 0.0)},
+        )
+        # trunk mass + U(0, 3) kg, other links x U(0.8, 1.2), trunk CoM +-5 cm
+        self.events.add_base_mass.params["mass_distribution_params"] = (0.0, 3.0)
+        self.events.randomize_link_mass = EventTerm(
+            func=mdp.randomize_rigid_body_mass,
+            mode="startup",
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names=[".*_hip", ".*_thigh", ".*_calf", ".*_foot"]),
+                "mass_distribution_params": (0.8, 1.2),
+                "operation": "scale",
+            },
+        )
+        self.events.base_com = EventTerm(
+            func=mdp.randomize_rigid_body_com,
+            mode="startup",
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names="trunk"),
+                "com_range": {"x": (-0.05, 0.05), "y": (-0.05, 0.05), "z": (-0.05, 0.05)},
+            },
+        )
+        # PD gains Kp, Kd x U(0.8, 1.2) per joint, resampled at every reset
+        self.events.randomize_pd_gains = EventTerm(
+            func=mdp.randomize_actuator_gains,
+            mode="reset",
+            params={
+                "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
+                "stiffness_distribution_params": (0.8, 1.2),
+                "damping_distribution_params": (0.8, 1.2),
+                "operation": "scale",
+            },
+        )
+        # every 15 s, all robots at once: base x / y velocity set to U(-1, 1) m/s
+        self.events.push_robot = EventTerm(
+            func=mdp.push_by_setting_xy_velocity,
+            mode="interval",
+            interval_range_s=(15.0, 15.0),
+            is_global_time=True,
+            params={"velocity_range": (-1.0, 1.0)},
+        )
 
         # WMP a1_amp terminations: 20 s timeout and trunk contact (1 N, from the A1 rough setup) are inherited; add
         # its fall rule and the velocity violation. No sideways termination: WMP a1_amp has none.
