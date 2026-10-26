@@ -81,16 +81,17 @@ class A1ParkourRunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
-        # WM_loco settings: unconditioned discriminator with its own optimizer, updated once per rollout.
+        # WMP a1_amp: discriminator trained on every PPO minibatch with PPO's optimizer and adaptive LR, on a
+        # minibatch-sized batch (4096 envs x 24 steps / 4 minibatches) from a 1M-transition replay buffer.
         amp_cfg=WMPAMPCfg(
             motion_dir=A1_MOTION_DIR,
             coefficient=0.5,
             discriminator_hidden_dims=[1024, 512],
-            shared_optimizer=False,
-            learning_rate=1.0e-4,
+            shared_optimizer=True,
+            learning_rate=1.0e-4,  # unused with the shared optimizer
             gradient_penalty=10.0,
-            replay_size=100000,
-            batch_size=1024,
+            replay_size=1000000,
+            batch_size=24576,
         ),
     )
 
