@@ -28,7 +28,7 @@ from rsl_rl.algorithms.ppo import PPO
 from rsl_rl.env import VecEnv
 from rsl_rl.models import HIMActor, MLPModel
 from rsl_rl.storage import HIMRolloutStorage
-from rsl_rl.utils import resolve_callable, resolve_obs_groups
+from rsl_rl.utils import resolve_callable, resolve_obs_groups, unpad_trajectories
 
 
 class HIMPPO(PPO):
@@ -73,13 +73,21 @@ class HIMPPO(PPO):
         mean_estimation_loss = 0.0
         mean_bt_loss = 0.0
 
-        generator = self.storage.mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
+        if self.actor.is_recurrent or self.critic.is_recurrent:
+            generator = self.storage.recurrent_mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
+        else:
+            generator = self.storage.mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
 
         for batch in generator:
             # Recompute actions log prob, entropy and values for the current batch.
-            self.actor(batch.observations, stochastic_output=True)
+            self.actor(
+                batch.observations,
+                masks=batch.masks,
+                hidden_state=batch.hidden_states[0],
+                stochastic_output=True,
+            )
             actions_log_prob = self.actor.get_output_log_prob(batch.actions)  # type: ignore
-            values = self.critic(batch.observations)
+            values = self.critic(batch.observations, masks=batch.masks, hidden_state=batch.hidden_states[1])
             distribution_params = self.actor.output_distribution_params
             entropy = self.actor.output_entropy
 
@@ -112,9 +120,13 @@ class HIMPPO(PPO):
             # groups (e.g. a height scan) are fed straight to the policy MLP and bypass the estimator. With a single
             # actor group this is identical to using that one group.
             obs_history = batch.observations[self.actor.obs_groups[0]]
-            estimation_loss, bt_loss = self.actor.estimator.update(
-                obs_history, batch.next_critic_observations, lr=self.learning_rate
-            )
+            next_critic_obs = batch.next_critic_observations
+            if batch.masks is not None:
+                # Recurrent batches hold zero-padded trajectories: train on the valid steps, aligned with the
+                # (time, env) layout of the next critic observations.
+                obs_history = unpad_trajectories(obs_history, batch.masks).flatten(0, 1)
+                next_critic_obs = next_critic_obs.flatten(0, 1)
+            estimation_loss, bt_loss = self.actor.estimator.update(obs_history, next_critic_obs, lr=self.learning_rate)
 
             # --- PPO surrogate + value losses ---
             ratio = torch.exp(actions_log_prob - torch.squeeze(batch.old_actions_log_prob))  # type: ignore

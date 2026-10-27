@@ -92,3 +92,17 @@ class HIMRolloutStorage(RolloutStorage):
                 # Attach the HIM-specific field (aligned with the same shuffled indices).
                 batch.next_critic_observations = next_critic_observations[batch_idx]
                 yield batch
+
+    def recurrent_mini_batch_generator(
+        self, num_mini_batches: int, num_epochs: int = 8
+    ) -> Generator[RolloutStorage.Batch, None, None]:
+        """Yield trajectory mini-batches including the next critic observations of the same envs.
+
+        The next critic observations are not padded: like the actions, they keep the ``(time, env)`` layout of the
+        mini-batch's envs, which is the layout of the unpadded trajectories.
+        """
+        mini_batch_size = self.num_envs // num_mini_batches
+        for i, batch in enumerate(super().recurrent_mini_batch_generator(num_mini_batches, num_epochs)):
+            start = (i % num_mini_batches) * mini_batch_size
+            batch.next_critic_observations = self.next_critic_observations[:, start : start + mini_batch_size]
+            yield batch
