@@ -6,19 +6,20 @@
 """RSL-RL runner configuration for the A1 parkour task.
 
 The actor is ``rsl_rl.models:HIMDepthActor`` (MLP head + embedded HIM estimator + depth CNN encoder) and the algorithm
-:class:`~legged_lab_tasks.rl.AMPHIMPPO` (HIM-PPO + AMP), with WMP's A1 mocap reference clips.
+:class:`~legged_lab_tasks.rl.AMPHIMPPO` (HIM-PPO + AMP), with WMP's A1 mocap reference clips. The GRU variant
+(:class:`A1ParkourGRURunnerCfg`) adds a GRU memory to that actor and changes nothing else.
 """
 
 from __future__ import annotations
 
-from dataclasses import MISSING
+from dataclasses import MISSING, fields
 
 from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import RslRlCNNModelCfg, RslRlMLPModelCfg, RslRlOnPolicyRunnerCfg
 
 from legged_lab_tasks.data import DATA_DIR
-from legged_lab_tasks.rl import AMPHIMPPOCfg, HIMDepthActorModelCfg, WMPAMPCfg
+from legged_lab_tasks.rl import AMPHIMPPOCfg, HIMDepthActorModelCfg, HIMDepthGRUActorModelCfg, WMPAMPCfg
 
 from ..rough_env_cfg import NUM_ONE_STEP_OBS
 
@@ -102,6 +103,31 @@ class A1ParkourRunnerCfg(RslRlOnPolicyRunnerCfg):
 @configclass
 class A1ParkourRunnerCfg_PLAY(A1ParkourRunnerCfg):
     """Play runner configuration (fewer iterations)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.max_iterations = 10
+
+
+@configclass
+class A1ParkourGRURunnerCfg(A1ParkourRunnerCfg):
+    """:class:`A1ParkourRunnerCfg` with a GRU memory in the actor (:class:`~legged_lab_tasks.rl.HIMDepthGRUActor`).
+
+    Everything else, including the actor's estimator, depth CNN and MLP, is the baseline's. The runs are logged under
+    their own experiment name.
+    """
+
+    experiment_name = "a1_him_gru_rough"
+
+    def __post_init__(self):
+        super().__post_init__()
+        baseline_actor = {f.name: getattr(self.actor, f.name) for f in fields(self.actor) if f.name != "class_name"}
+        self.actor = HIMDepthGRUActorModelCfg(**baseline_actor, rnn_hidden_dim=256, rnn_num_layers=1)
+
+
+@configclass
+class A1ParkourGRURunnerCfg_PLAY(A1ParkourGRURunnerCfg):
+    """Play runner configuration of the GRU variant (fewer iterations)."""
 
     def __post_init__(self):
         super().__post_init__()

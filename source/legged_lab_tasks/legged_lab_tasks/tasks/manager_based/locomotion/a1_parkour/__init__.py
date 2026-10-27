@@ -36,3 +36,24 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_him_cfg:A1ParkourRunnerCfg_PLAY",
     },
 )
+
+# Same environments, with a GRU memory in the actor.
+gym.register(
+    id="Isaac-Velocity-Rough-Unitree-A1-HIM-GRU-v0",
+    entry_point="legged_lab_tasks.amp.env:AMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_him_cfg:A1ParkourGRURunnerCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-Velocity-Rough-Unitree-A1-HIM-GRU-Play-v0",
+    entry_point="legged_lab_tasks.amp.env:AMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_him_cfg:A1ParkourGRURunnerCfg_PLAY",
+    },
+)

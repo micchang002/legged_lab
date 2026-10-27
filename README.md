@@ -50,6 +50,7 @@ Tested on Ubuntu with an RTX 3090 (driver 580).
 | --- | --- | --- |
 | `go2_him` | `Isaac-Velocity-Rough-Unitree-Go2-HIM-v0` | 15000 |
 | `a1_parkour` | `Isaac-Velocity-Rough-Unitree-A1-HIM-v0` | 15000 |
+| | `Isaac-Velocity-Rough-Unitree-A1-HIM-GRU-v0` (same, with a GRU memory in the actor) | 15000 |
 | `go1_him` | `Isaac-Velocity-Rough-Unitree-Go1-HIM-v0` | 5000 |
 | `h2_him` | `Isaac-Velocity-Rough-Unitree-H2-HIM-v0`, `Isaac-Velocity-Rough-H1Terrain-Unitree-H2-HIM-v0` | 5000 |
 | | `Isaac-Velocity-Flat-Unitree-H2-HIM-v0` | 1500 |
