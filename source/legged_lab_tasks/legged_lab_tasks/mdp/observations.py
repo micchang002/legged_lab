@@ -19,6 +19,7 @@ observation history. The critic observation prepends the true base linear veloci
 
 :class:`DepthImage` provides the RENet-style depth observation: the last frames of a ray-cast RealSense depth camera,
 post-processed (range clip, noise, edge crop, resize) the same way the real images must be at deployment.
+:class:`DepthFrameUpdated` flags the steps at which it takes in a new camera frame.
 """
 
 from __future__ import annotations
@@ -171,3 +172,31 @@ class DepthImage(ManagerTermBase):
         depth = depth[:, top : depth.shape[1] - bottom, left : depth.shape[2] - right]
         depth = F.interpolate(depth.unsqueeze(1), size=output_size, mode="bilinear", align_corners=False).squeeze(1)
         return depth / max_depth - 0.5
+
+
+class DepthFrameUpdated(ManagerTermBase):
+    """1 at the steps where :class:`DepthImage` takes in a new camera frame, else 0; shape ``(num_envs, 1)``.
+
+    Like :class:`DepthImage`, a step has a new frame when the camera's frame counter changed, and the first step after
+    a reset always has one. A recurrent depth encoder steps on these steps only (Extreme Parkour). At deployment, set
+    it to 1 when a new RealSense image arrives.
+    """
+
+    def __init__(self, cfg: ObservationTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        # Camera frame counter at the last step (-1: reset).
+        self._last_frame = torch.full((self.num_envs,), -1, dtype=torch.long, device=self.device)
+
+    def reset(self, env_ids=None):
+        if env_ids is None:
+            env_ids = slice(None)
+        self._last_frame[env_ids] = -1
+
+    def __call__(self, env: ManagerBasedRLEnv, sensor_cfg: SceneEntityCfg) -> torch.Tensor:
+        sensor: RayCasterCamera = env.scene.sensors[sensor_cfg.name]
+        # Accessing the data first triggers the (lazy) sensor update, so that the frame counter is current.
+        sensor.data.output
+        frame = sensor.frame
+        updated = (self._last_frame < 0) | (frame != self._last_frame)
+        self._last_frame[:] = frame
+        return updated.float().unsqueeze(-1)
