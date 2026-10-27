@@ -6,8 +6,8 @@
 """RSL-RL configurations of the HIM actors and the AMP algorithms, shared by the tasks.
 
 They use the modern (rsl-rl >= 5.0) ``actor``/``critic`` model configuration. The HIM actors are
-``rsl_rl.models:HIMActor`` (MLP head + embedded HIM estimator) and ``rsl_rl.models:HIMDepthActor`` (plus a depth CNN
-encoder); the AMP algorithms are the local extensions of ``rsl_rl.algorithms:HIMPPO`` in
+``rsl_rl.models:HIMActor`` (MLP head + embedded HIM estimator), ``rsl_rl.models:HIMDepthActor`` (plus a depth CNN
+encoder) and :class:`legged_lab_tasks.rl.HIMDepthGRUActor` (plus a GRU memory); the AMP algorithms are the local extensions of ``rsl_rl.algorithms:HIMPPO`` in
 :mod:`legged_lab_tasks.rl.amp_him_ppo`. All are resolved by class name at runtime.
 
 The AMP hyperparameters and reference clips are task settings, so they have no defaults here: every task sets them in
@@ -66,6 +66,19 @@ class HIMDepthActorModelCfg(HIMActorModelCfg):
 
     depth_latent_dim: int = 32
     """Dimension of the depth embedding (linear projection of the flattened CNN output)."""
+
+
+@configclass
+class HIMDepthGRUActorModelCfg(HIMDepthActorModelCfg):
+    """Actor model backed by :class:`~legged_lab_tasks.rl.HIMDepthGRUActor` (HIM depth actor + GRU memory)."""
+
+    class_name: str = "legged_lab_tasks.rl.him_gru_actor:HIMDepthGRUActor"
+
+    rnn_hidden_dim: int = 256
+    """Dimension of the GRU hidden state."""
+
+    rnn_num_layers: int = 1
+    """Number of GRU layers."""
 
 
 ##
