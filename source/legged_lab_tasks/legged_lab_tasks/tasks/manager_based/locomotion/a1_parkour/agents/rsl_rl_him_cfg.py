@@ -7,7 +7,7 @@
 
 The actor is ``rsl_rl.models:HIMDepthActor`` (MLP head + embedded HIM estimator + depth CNN encoder) and the algorithm
 :class:`~legged_lab_tasks.rl.AMPHIMPPO` (HIM-PPO + AMP), with WMP's A1 mocap reference clips. The GRU variant
-(:class:`A1ParkourGRURunnerCfg`) adds a GRU memory to that actor and changes nothing else.
+(:class:`A1ParkourGRURunnerCfg`) replaces the actor's depth embedding by Extreme Parkour's recurrent depth encoder.
 """
 
 from __future__ import annotations
@@ -111,18 +111,24 @@ class A1ParkourRunnerCfg_PLAY(A1ParkourRunnerCfg):
 
 @configclass
 class A1ParkourGRURunnerCfg(A1ParkourRunnerCfg):
-    """:class:`A1ParkourRunnerCfg` with a GRU memory in the actor (:class:`~legged_lab_tasks.rl.HIMDepthGRUActor`).
+    """:class:`A1ParkourRunnerCfg` with Extreme Parkour's recurrent depth encoder in the actor
+    (:class:`~legged_lab_tasks.rl.HIMDepthGRUActor`).
 
-    Everything else, including the actor's estimator, depth CNN and MLP, is the baseline's. The runs are logged under
-    their own experiment name.
+    The depth CNN embedding (32) is merged with the one-step observation by an MLP (128 -> 32) and fed to a 512-unit
+    GRU that steps on new depth frames, followed by a linear + tanh layer to the 32-d depth latent, Extreme Parkour's
+    sizes. The estimator, the CNN layers, the policy MLP, the critic and PPO + AMP are the baseline's. The runs are
+    logged under their own experiment name.
     """
 
     experiment_name = "a1_him_gru_rough"
+    obs_groups = {"actor": ["policy", "depth_updated", "depth"], "critic": ["critic"]}
 
     def __post_init__(self):
         super().__post_init__()
         baseline_actor = {f.name: getattr(self.actor, f.name) for f in fields(self.actor) if f.name != "class_name"}
-        self.actor = HIMDepthGRUActorModelCfg(**baseline_actor, rnn_hidden_dim=256, rnn_num_layers=1)
+        self.actor = HIMDepthGRUActorModelCfg(
+            **baseline_actor, fusion_hidden_dim=128, rnn_hidden_dim=512, rnn_num_layers=1
+        )
 
 
 @configclass

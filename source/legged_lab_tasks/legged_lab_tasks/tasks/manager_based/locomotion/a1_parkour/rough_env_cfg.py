@@ -506,3 +506,52 @@ class A1ParkourEnvCfg_PLAY(A1ParkourEnvCfg):
         # Remove disturbance events.
         self.events.base_external_force_torque = None
         self.events.push_robot = None
+
+
+##
+# GRU variant: Extreme Parkour's recurrent depth encoder (legged_lab_tasks.rl.HIMDepthGRUActor)
+##
+
+
+@configclass
+class A1ParkourGRUObservationsCfg(A1ParkourObservationsCfg):
+    """Observations of the GRU variant: the baseline's, plus the new-depth-frame flag the actor's GRU steps on."""
+
+    @configclass
+    class DepthUpdatedCfg(ObsGroup):
+        """1 at the steps with a new depth frame, else 0; shape ``(1,)``."""
+
+        depth_updated = ObsTerm(func=mdp.DepthFrameUpdated, params={"sensor_cfg": SceneEntityCfg("depth_camera")})
+
+        def __post_init__(self):
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    depth_updated: DepthUpdatedCfg = DepthUpdatedCfg()
+
+
+def _use_gru_observations(env_cfg: A1ParkourEnvCfg):
+    # As in Extreme Parkour, one depth frame: the memory is in the GRU.
+    env_cfg.observations.depth.depth_image.params["num_frames"] = 1
+
+
+@configclass
+class A1ParkourGRUEnvCfg(A1ParkourEnvCfg):
+    """:class:`A1ParkourEnvCfg` for the GRU variant: one depth frame and the new-frame flag."""
+
+    observations: A1ParkourGRUObservationsCfg = A1ParkourGRUObservationsCfg()
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_gru_observations(self)
+
+
+@configclass
+class A1ParkourGRUEnvCfg_PLAY(A1ParkourEnvCfg_PLAY):
+    """:class:`A1ParkourEnvCfg_PLAY` for the GRU variant."""
+
+    observations: A1ParkourGRUObservationsCfg = A1ParkourGRUObservationsCfg()
+
+    def __post_init__(self):
+        super().__post_init__()
+        _use_gru_observations(self)

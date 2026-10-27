@@ -37,13 +37,13 @@ gym.register(
     },
 )
 
-# Same environments, with a GRU memory in the actor.
+# Extreme Parkour's recurrent depth encoder in the actor (one depth frame, GRU at the camera rate).
 gym.register(
     id="Isaac-Velocity-Rough-Unitree-A1-HIM-GRU-v0",
     entry_point="legged_lab_tasks.amp.env:AMPEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourEnvCfg",
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourGRUEnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_him_cfg:A1ParkourGRURunnerCfg",
     },
 )
@@ -53,7 +53,7 @@ gym.register(
     entry_point="legged_lab_tasks.amp.env:AMPEnv",
     disable_env_checker=True,
     kwargs={
-        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourEnvCfg_PLAY",
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:A1ParkourGRUEnvCfg_PLAY",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_him_cfg:A1ParkourGRURunnerCfg_PLAY",
     },
 )
