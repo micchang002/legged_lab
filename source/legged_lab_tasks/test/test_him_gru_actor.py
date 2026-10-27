@@ -2,7 +2,7 @@
 # All rights reserved.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""CPU checks of the HIM depth GRU actor with the installed HIM-PPO (no simulator required)."""
+"""CPU checks of the HIM actor with a recurrent depth encoder and the installed HIM-PPO (no simulator required)."""
 
 import importlib.util
 from pathlib import Path
@@ -15,8 +15,9 @@ from rsl_rl.storage import HIMRolloutStorage
 from rsl_rl.utils import unpad_trajectories
 from tensordict import TensorDict
 
-NUM_ENVS, NUM_STEPS, NUM_MINI_BATCHES = 6, 8, 2
-DEPTH_SHAPE = (2, 12, 16)
+NUM_ENVS, NUM_STEPS, NUM_MINI_BATCHES = 6, 10, 2
+DEPTH_SHAPE = (1, 12, 16)
+GROUPS = {"actor": ["policy", "extra", "depth_updated", "depth"], "critic": ["critic"]}
 
 
 @pytest.fixture(scope="module")
@@ -29,11 +30,14 @@ def actor_class():
     return module.HIMDepthGRUActor
 
 
-def random_obs(n=NUM_ENVS):
+def random_obs(n=NUM_ENVS, updated=None):
+    if updated is None:
+        updated = (torch.rand(n, 1) < 0.4).float()
     return TensorDict(
         {
             "policy": torch.randn(n, 12),
             "extra": torch.randn(n, 3),
+            "depth_updated": updated,
             "depth": torch.rand(n, *DEPTH_SHAPE),
             "critic": torch.randn(n, 9),
         },
@@ -45,7 +49,7 @@ def build_actor(actor_class, obs):
     torch.manual_seed(3)
     return actor_class(
         obs,
-        {"actor": ["policy", "extra", "depth"], "critic": ["critic"]},
+        GROUPS,
         "actor",
         2,
         hidden_dims=[16],
@@ -55,15 +59,15 @@ def build_actor(actor_class, obs):
         distribution_cfg={"class_name": "GaussianDistribution", "init_std": 1.0, "std_type": "scalar"},
         cnn_cfg={"output_channels": [4], "kernel_size": [3], "stride": [2], "flatten": True},
         depth_latent_dim=5,
+        fusion_hidden_dim=8,
         rnn_hidden_dim=7,
     )
 
 
 def build_algorithm(actor_class):
     obs = random_obs()
-    groups = {"actor": ["policy", "extra", "depth"], "critic": ["critic"]}
     actor = build_actor(actor_class, obs)
-    critic = MLPModel(obs, groups, "critic", 1, hidden_dims=[16])
+    critic = MLPModel(obs, GROUPS, "critic", 1, hidden_dims=[16])
     storage = HIMRolloutStorage("rl", NUM_ENVS, NUM_STEPS, obs, [2], 9, "cpu")
     alg = HIMPPO(
         actor,
@@ -84,23 +88,43 @@ def collect_rollout(alg, obs):
     with torch.inference_mode():
         for step in range(NUM_STEPS):
             alg.act(obs)
-            obs = random_obs()
             dones = torch.zeros(NUM_ENVS)
             dones[step % NUM_ENVS] = float(step % 3 == 1)
+            updated = (torch.rand(NUM_ENVS, 1) < 0.4).float()
+            updated[dones > 0] = 1.0  # a reset always brings a new frame
+            obs = random_obs(updated=updated)
             alg.process_env_step(obs, torch.randn(NUM_ENVS), dones, {})
         alg.compute_returns(obs)
 
 
-def test_features_match_the_feedforward_depth_actor(actor_class):
+def test_policy_input_and_groups(actor_class):
     obs = random_obs()
     actor = build_actor(actor_class, obs)
-    # HIMDepthActor's latent is the features; the GRU actor appends its memory to it.
-    features = super(actor_class, actor).get_latent(obs)
-    assert torch.allclose(actor.get_features(obs), features)
-    # Any leading dimensions (padded trajectories during the update).
-    stacked = torch.stack([obs, random_obs()])
-    assert torch.allclose(actor.get_features(stacked)[0], features, atol=1e-6)
-    assert actor.get_latent(obs).shape == (NUM_ENVS, features.shape[-1] + 7)
+    # depth_updated is neither an extra policy input nor an estimator input.
+    assert actor.obs_groups == ["policy", "extra"]
+    assert actor.num_extra == 3
+    latent = actor.get_latent(obs)
+    feedforward = super(actor_class, actor).get_latent(obs)
+    assert latent.shape == feedforward.shape
+    # Everything but the depth latent is the feedforward depth actor's input.
+    assert torch.equal(latent[:, :-5], feedforward[:, :-5])
+
+
+def test_gru_steps_only_on_new_frames(actor_class):
+    obs = random_obs(updated=torch.ones(NUM_ENVS, 1))
+    actor = build_actor(actor_class, obs)
+    with torch.no_grad():
+        first = actor.get_latent(obs)[:, -5:]
+        h = actor.get_hidden_state().clone()
+        # No new frame: a different image does not change the hidden state nor the depth latent.
+        held = actor.get_latent(random_obs(updated=torch.zeros(NUM_ENVS, 1)))[:, -5:]
+        assert torch.equal(actor.get_hidden_state(), h)
+        assert torch.equal(held, first)
+        # New frames for some envs only.
+        mask = torch.tensor([1.0, 0.0, 1.0, 0.0, 0.0, 1.0]).unsqueeze(-1)
+        actor.get_latent(random_obs(updated=mask))
+        changed = (actor.get_hidden_state() != h).any(dim=-1).any(dim=0)
+        assert torch.equal(changed, mask.squeeze(-1).bool())
 
 
 def test_update_replays_the_rollout(actor_class):
@@ -123,50 +147,56 @@ def test_update_replays_the_rollout(actor_class):
         assert torch.equal(batch.next_critic_observations, storage.next_critic_observations[:, envs])
 
 
-def test_update_trains_gru_and_estimator(actor_class):
+def test_update_trains_depth_encoder_and_estimator(actor_class):
     alg, obs = build_algorithm(actor_class)
     collect_rollout(alg, obs)
-    gru_before = [p.clone() for p in alg.actor.rnn.parameters()]
-    estimator_before = [p.clone() for p in alg.actor.estimator.encoder.parameters()]
+    modules = {
+        "cnn": alg.actor.depth_encoder,
+        "fusion": alg.actor.depth_fusion,
+        "gru": alg.actor.rnn,
+        "output": alg.actor.depth_output,
+        "estimator": alg.actor.estimator.encoder,
+    }
+    before = {name: [p.clone() for p in m.parameters()] for name, m in modules.items()}
     metrics = alg.update()
     assert all(torch.isfinite(torch.tensor(v)) for v in metrics.values())
-    assert any(not torch.equal(a, b) for a, b in zip(gru_before, alg.actor.rnn.parameters()))
-    assert any(not torch.equal(a, b) for a, b in zip(estimator_before, alg.actor.estimator.encoder.parameters()))
+    for name, module in modules.items():
+        assert any(not torch.equal(a, b) for a, b in zip(before[name], module.parameters())), name
 
 
 def rollout_actions(actor, steps):
     actor.reset()
-    actions = []
     with torch.no_grad():
-        for obs in steps:
-            actions.append(actor(obs))
-    return actions
+        return [actor(obs) for obs in steps]
+
+
+def export_inputs(obs):
+    return torch.cat([obs["policy"], obs["extra"]], dim=-1), obs["depth"], obs["depth_updated"]
 
 
 def test_jit_export_keeps_the_hidden_state(actor_class):
     obs = random_obs(1)
     actor = build_actor(actor_class, obs)
-    steps = [random_obs(1) for _ in range(4)]
+    steps = [random_obs(1, updated=torch.tensor([[u]])) for u in (1.0, 0.0, 1.0, 0.0, 0.0)]
     expected = rollout_actions(actor, steps)
     jit_actor = torch.jit.script(actor.as_jit())
     for _ in range(2):  # the second pass checks reset()
         jit_actor.reset()
         for obs, action in zip(steps, expected):
-            x = torch.cat([obs["policy"], obs["extra"]], dim=-1)
-            assert torch.allclose(jit_actor(x, [obs["depth"]]), action, atol=1e-5)
+            assert torch.allclose(jit_actor(*export_inputs(obs)), action, atol=1e-5)
 
 
 def test_onnx_export_matches(actor_class, tmp_path):
     obs = random_obs(1)
     actor = build_actor(actor_class, obs)
-    steps = [random_obs(1) for _ in range(3)]
+    steps = [random_obs(1, updated=torch.tensor([[u]])) for u in (1.0, 0.0, 1.0)]
     expected = rollout_actions(actor, steps)
     onnx_actor = actor.as_onnx(verbose=False)
-    assert onnx_actor.input_names == ["obs", "depth", "h_in"]
+    assert onnx_actor.input_names == ["obs", "depth", "depth_updated", "h_in"]
     h = torch.zeros(1, 1, 7)
     with torch.no_grad():
         for obs, action in zip(steps, expected):
-            out, h = onnx_actor(torch.cat([obs["policy"], obs["extra"]], dim=-1), obs["depth"], h)
+            out, h = onnx_actor(*export_inputs(obs), h)
             assert torch.allclose(out, action, atol=1e-5)
     torch.onnx.export(
         onnx_actor,

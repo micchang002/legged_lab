@@ -7,7 +7,7 @@
 
 They use the modern (rsl-rl >= 5.0) ``actor``/``critic`` model configuration. The HIM actors are
 ``rsl_rl.models:HIMActor`` (MLP head + embedded HIM estimator), ``rsl_rl.models:HIMDepthActor`` (plus a depth CNN
-encoder) and :class:`legged_lab_tasks.rl.HIMDepthGRUActor` (plus a GRU memory); the AMP algorithms are the local extensions of ``rsl_rl.algorithms:HIMPPO`` in
+encoder) and :class:`legged_lab_tasks.rl.HIMDepthGRUActor` (with a recurrent depth encoder instead); the AMP algorithms are the local extensions of ``rsl_rl.algorithms:HIMPPO`` in
 :mod:`legged_lab_tasks.rl.amp_him_ppo`. All are resolved by class name at runtime.
 
 The AMP hyperparameters and reference clips are task settings, so they have no defaults here: every task sets them in
@@ -70,11 +70,18 @@ class HIMDepthActorModelCfg(HIMActorModelCfg):
 
 @configclass
 class HIMDepthGRUActorModelCfg(HIMDepthActorModelCfg):
-    """Actor model backed by :class:`~legged_lab_tasks.rl.HIMDepthGRUActor` (HIM depth actor + GRU memory)."""
+    """Actor model backed by :class:`~legged_lab_tasks.rl.HIMDepthGRUActor` (HIM actor + Extreme Parkour's recurrent
+    depth encoder)."""
 
     class_name: str = "legged_lab_tasks.rl.him_gru_actor:HIMDepthGRUActor"
 
-    rnn_hidden_dim: int = 256
+    depth_updated_group: str = "depth_updated"
+    """Actor observation group that is 1 at the steps with a new depth frame (the GRU steps only then)."""
+
+    fusion_hidden_dim: int = 128
+    """Hidden layer size of the MLP merging the depth embedding with the one-step observation."""
+
+    rnn_hidden_dim: int = 512
     """Dimension of the GRU hidden state."""
 
     rnn_num_layers: int = 1
