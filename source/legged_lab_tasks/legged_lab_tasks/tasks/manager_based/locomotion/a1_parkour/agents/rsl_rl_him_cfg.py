@@ -33,11 +33,11 @@ class A1ParkourRunnerCfg(RslRlOnPolicyRunnerCfg):
 
     num_steps_per_env = 24
     max_iterations = 15000
-    save_interval = 100
+    save_interval = 1000
     experiment_name = "a1_him_rough"
-    clip_actions = 6.0
-    """WMP a1_amp clips the raw actions at +-6 (joint targets within default +- 1.5 rad); the exported policy does not
-    include it, so clip the network output at deployment too."""
+    # clip_actions = 6.0
+    # Actions are not clipped (WMP a1_amp clips the raw actions at +-6, joint targets within default +- 1.5 rad), so the
+    # exported policy needs no clipping at deployment either.
 
     # Use the modern actor/critic model configs instead of the deprecated `policy` config.
     policy = MISSING
@@ -89,7 +89,7 @@ class A1ParkourRunnerCfg(RslRlOnPolicyRunnerCfg):
         # minibatch-sized batch (4096 envs x 24 steps / 4 minibatches) from a 1M-transition replay buffer.
         amp_cfg=WMPAMPCfg(
             motion_dir=A1_MOTION_DIR,
-            coefficient=0.5,
+            coefficient=1.0,
             discriminator_hidden_dims=[1024, 512],
             shared_optimizer=True,
             learning_rate=1.0e-4,  # unused with the shared optimizer

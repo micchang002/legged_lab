@@ -13,11 +13,11 @@ On top of the standard Isaac Lab A1 rough-terrain setup this config adds:
   steers back to world +X, the direction of every WMP course, except on rough flat ground, where a sampled yaw rate is
   held for 10 s; tracking uses the WMP ``a1_amp`` clipped exponential reward.
 - **Terrains**: the WMP ``a1_amp`` terrain curriculum (see :mod:`legged_lab_tasks.terrains`) with WMP's 20 columns
-  plus one more tilt and one more crawl column (:data:`A1_TERRAIN_COLUMNS`), and WMP's spawn rule (no y offset on gap
-  and tilt tiles).
+  (:data:`A1_TERRAIN_COLUMNS`), and WMP's spawn rule (no y offset on gap and tilt tiles). The gaps widen from 0.05 m
+  to 0.8 m over the levels (:data:`A1_GAP_RANGE`) instead of WMP's 1.0 m at full difficulty.
 - **Terminations**: WMP ``a1_amp``'s trunk contact, fall and velocity-violation rules.
-- **Rewards**: WMP ``a1_amp`` terms mixed with RENet terms (see :class:`A1ParkourRewardsCfg`), with the summed task
-  reward clipped at zero (WMP ``only_positive_rewards``).
+- **Rewards**: WMP ``a1_amp``'s terms and scales (see :class:`A1ParkourRewardsCfg`), with the summed task reward
+  clipped at zero (WMP ``only_positive_rewards``).
 - **AMP**: the training algorithm adds a learned motion-style reward from WMP's A1 mocap clips (configured in
   ``agents/rsl_rl_him_cfg.py``). The clips are stored in FL, FR, RL, RR leg order (Isaac Gym order), so AMP states
   are read in it. The Gym environment (:class:`~legged_lab_tasks.amp.AMPEnv`) captures terminal motion states before
@@ -63,14 +63,17 @@ A1_TERRAIN_COLUMNS = {
     "stairs_up": 3,
     "stairs_down": 3,
     "gap": 5,
-    "pit": 5,
-    "tilt": 2,
-    "crawl": 2,
+    "pit": 6,
+    "tilt": 1,
+    "crawl": 0,
     "rough_flat": 1,
 }
-"""Columns per WMP terrain kind: WMP ``a1_amp``'s 20 columns plus one more tilt and one more crawl column."""
+"""Columns per WMP terrain kind: WMP ``a1_amp``'s 20 columns (its ``terrain_proportions`` x ``num_cols = 20``)."""
 
 A1_NUM_TERRAIN_COLS = sum(A1_TERRAIN_COLUMNS.values())
+
+A1_GAP_RANGE = (0.05, 0.8)
+"""Gap width (m) at the first and the last level, linear in between and exact (WMP: 0 to 1.0 m, in 0.1 m cells)."""
 
 A1_MOTION_JOINTS = [f"{leg}_{joint}_joint" for leg in ("FL", "FR", "RL", "RR") for joint in ("hip", "thigh", "calf")]
 """Joint order of WMP's A1 reference clips."""
@@ -92,7 +95,7 @@ HISTORY_LENGTH = 10
 DEPTH_CAMERA_POS = (0.27, 0.0, 0.03)
 """Nominal camera position in the A1 ``trunk`` frame (m), from WMP ``a1_amp``. Match this to the real mount."""
 
-DEPTH_CAMERA_PITCH_DEG = 5.0
+DEPTH_CAMERA_PITCH_DEG = 0.0
 """Nominal downward pitch of the camera (deg). Match this to the real mount."""
 
 DEPTH_RAW_WIDTH, DEPTH_RAW_HEIGHT = 106, 60
@@ -227,13 +230,10 @@ class A1ParkourObservationsCfg:
 
 @configclass
 class A1ParkourRewardsCfg:
-    """Reward set mixing WMP ``a1_amp`` and RENet (footnote 1 of the paper) terms.
+    """WMP ``a1_amp`` reward set (``legged_gym/envs/a1/a1_amp_config.py``): the same terms and scales.
 
-    Velocity tracking, stuck, collision, action rate, feet air time, pose deviation and effort follow WMP
-    ``a1_amp`` (``legged_gym/envs/a1/a1_amp_config.py``). The remaining terms keep the RENet scales. Both legged_gym
-    and the Isaac Lab reward manager multiply each weight by ``step_dt``, so the WMP scales are used directly.
-    RENet additionally enforces joint position/velocity/torque limits as NP3O constraints; that constrained-RL
-    machinery is not ported, and ``dof_pos_limits`` is a plain-penalty stand-in for it.
+    Both legged_gym and the Isaac Lab reward manager multiply each weight by ``step_dt``, so the WMP scales are used
+    directly. The A1-only terms at the end (not in WMP) are disabled.
     """
 
     # -- task (WMP: tracking_sigma = 0.15, lin_vel_clip = 0.1)
@@ -243,7 +243,7 @@ class A1ParkourRewardsCfg:
         params={"command_name": "base_velocity", "std": math.sqrt(0.15), "clip": 0.1},
     )
     track_ang_vel_z_exp = RewTerm(
-        func=mdp.track_ang_vel_z_exp, weight=1.0, params={"command_name": "base_velocity", "std": math.sqrt(0.15)}
+        func=mdp.track_ang_vel_z_exp, weight=0.5, params={"command_name": "base_velocity", "std": math.sqrt(0.15)}
     )
 
     stuck = RewTerm(func=mdp.stuck, weight=-1.0, params={"command_name": "base_velocity", "command_threshold": 0.1})
@@ -259,10 +259,11 @@ class A1ParkourRewardsCfg:
     )
     torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-1.0e-4)
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.03)
+    # A1 only (not in WMP): second difference of the actions, DreamWaQ's smoothness term and weight
+    action_smoothness = RewTerm(func=mdp.ActionSmoothness, weight=-0.01)
     # WMP dof_error: L2 deviation of all joints from the default pose
     dof_error_l2 = RewTerm(func=mdp.joint_deviation_l2, weight=-0.04)
     dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
-    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-1.0)
 
     # -- feet: reward steps with an air time longer than 0.5 s
     feet_air_time = RewTerm(
@@ -284,7 +285,7 @@ class A1ParkourRewardsCfg:
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "asset_cfg": SceneEntityCfg("robot", body_names=".*_foot"),
             "terrain_names": ("gap", "pit"),
-            "min_level": 3,
+            "min_level": 1,
             # edge band (WMP): the cell below each step > 0.75 * 0.1 m, widened by 1 cell on each side along x;
             # edge_side="high", dilation=0 keeps only the walkable top cell of every lip, `resolution` wide
             "slope_threshold": 0.75,
@@ -304,10 +305,12 @@ class A1ParkourRewardsCfg:
             "min_level": 3,
         },
     )
-    cheat = RewTerm(func=mdp.cheat, weight=-1.0, params={"exclude_terrain_names": ("rough_flat",)})
+    cheat = RewTerm(func=mdp.cheat, weight=-10.0, params={"exclude_terrain_names": ("rough_flat",)})
 
-    # A1 only (not in WMP): metres the feet sink below the platform rim into a gap, summed over feet and capped
-    # at 0.3 m each; at -5, one foot 0.2 m down costs as much as one feet_edge contact.
+    # -- A1 only (not in WMP), disabled to match WMP
+    # plain-penalty stand-in for RENet's NP3O joint-limit constraint (WMP has no joint-limit penalty)
+    # dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-1.0)
+    # metres the feet sink below the platform rim into a gap, summed over feet and capped at 0.3 m each
     feet_below_gap = RewTerm(
         func=mdp.FeetBelowGap,
         weight=-10.0,
@@ -317,9 +320,8 @@ class A1ParkourRewardsCfg:
             "foot_radius": 0.02,  # A1 foot sphere
         },
     )
-    # A1 only: while the trunk is within 0.5 m (along x) of a height change over 0.3 m on a high-platform (pit)
-    # or gap tile, penalize FL-FR and RL-RR thigh/calf angle differences, so the legs of each pair move together
-    # (hop). Trotting gives an error of roughly 1, i.e. about -0.01 per step at this weight.
+    # while the trunk is within 0.3 m (along x) of a height change over 0.3 m on a high-platform (pit) or gap tile,
+    # penalize FL-FR and RL-RR thigh/calf angle differences, so the legs of each pair move together (hop)
     # obstacle_bound_gait = RewTerm(
     #     func=mdp.ObstacleBoundGait,
     #     weight=-10.0,
@@ -349,6 +351,8 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         # curve.
         self.scene.robot = UNITREE_A1_CFG.replace(
             prim_path="{ENV_REGEX_NS}/Robot",
+            # WMP a1_amp spawn height above the tile origin (Isaac Lab's A1 default is 0.42 m)
+            init_state=UNITREE_A1_CFG.init_state.replace(pos=(0.0, 0.0, 0.35)),
             actuators={
                 "hips": NoisyIdealPDActuatorCfg(
                     joint_names_expr=[".*_hip_joint"],
@@ -376,10 +380,9 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
             asset_name="robot", joint_names=[".*"], scale=0.25, use_default_offset=True, latency_substeps=(0, 1)
         )
 
-        # WMP a1_amp terrain: 10 levels x 22 columns (WMP's 20 + one tilt + one crawl) of 8 x 8 m tiles, start at
-        # level zero.
+        # WMP a1_amp terrain: 10 levels x 20 columns of 8 x 8 m tiles, start at level zero; A1 gap widths.
         self.scene.terrain.terrain_generator = wmp_terrain_cfg(
-            num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS
+            num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS, gap_range=A1_GAP_RANGE
         )
         self.scene.terrain.max_init_terrain_level = 0
         # Stairs, pit blocks and tilt/crawl boxes create more contact patches than the base 10 * 2**15 buffer.
@@ -388,7 +391,8 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
         # WMP a1_amp commands, resampled every 10 s. Every WMP course runs along world +X: the yaw rate steers back to
         # heading 0 (clip(0.5 * heading error, -1, 1)) on all terrains except rough_flat, where a yaw rate sampled from
         # ang_vel_z is held for the interval, so the policy learns commanded turning there. Forward speeds below
-        # 0.2 m/s are set to 0 (about a quarter of the robots stand).
+        # 0.2 m/s are set to 0 (about a quarter of the robots stand). On the gap and pit (high-platform) tracks, the
+        # forward speed is sampled from 0.3-1.0 m/s instead: those envs always move, fast enough to jump.
         self.commands.base_velocity = mdp.TerrainAwareVelocityCommandCfg(
             asset_name="robot",
             resampling_time_range=(10.0, 10.0),
@@ -399,6 +403,10 @@ class A1ParkourEnvCfg(UnitreeA1RoughEnvCfg):
             debug_vis=True,
             ranges=mdp.TerrainAwareVelocityCommandCfg.Ranges(
                 lin_vel_x=(0.0, 0.8), lin_vel_y=(0.0, 0.0), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
+            ),
+            terrain_names=["gap", "pit"],
+            terrain_ranges=mdp.TerrainAwareVelocityCommandCfg.TerrainRanges(
+                lin_vel_x=(0.3, 1.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(-1.0, 1.0), heading=(0.0, 0.0)
             ),
             free_yaw_terrain_names=["rough_flat"],
             min_lin_vel_norm=0.2,
@@ -495,7 +503,7 @@ class A1ParkourEnvCfg_PLAY(A1ParkourEnvCfg):
         self.scene.env_spacing = 2.5
         self.scene.terrain.max_init_terrain_level = None
         self.scene.terrain.terrain_generator = wmp_terrain_cfg(
-            num_rows=5, num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS
+            num_rows=5, num_cols=A1_NUM_TERRAIN_COLS, proportions=A1_TERRAIN_COLUMNS, gap_range=A1_GAP_RANGE
         )
         self.curriculum.terrain_levels = None
 
