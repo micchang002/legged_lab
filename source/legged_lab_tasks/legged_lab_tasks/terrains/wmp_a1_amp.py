@@ -21,7 +21,8 @@ Notes on the port:
 - Tilt and crawl add box meshes on flat ground, as WMP does with its extra trimeshes. WMP adds the crawl bar twice at
   the same pose; it is added once here.
 - Geometry uses WMP's A1 dimensions unchanged (e.g. tilt opening ``0.32 - 0.04 d`` m, crawl clearance
-  ``0.35 - 0.15 d`` m).
+  ``0.35 - 0.15 d`` m). WMP's gaps are ``int(1.0 d / 0.1)`` cells, and the slope-threshold walls of the trimesh
+  conversion make each one cell (0.1 m) wider than that. ``gap_range`` replaces them with exact, mesh-built gaps.
 """
 
 from __future__ import annotations
@@ -124,6 +125,64 @@ def _level(difficulty: float, cfg: WMPTerrainCfg) -> float:
     return min(cfg.num_levels - 1, int(difficulty * cfg.num_levels)) / cfg.num_levels
 
 
+def _platform(x0: float, x1: float, y0: float, y1: float, rough: np.ndarray, cfg: HfTerrainBaseCfg,
+              floor: float) -> trimesh.Trimesh:
+    """Platform over ``[x0, x1] x [y0, y1]`` with vertical sides down to ``floor``; its top follows the tile height
+    field ``rough`` (vertical-scale units, nearest cell) on a grid of about ``horizontal_scale``."""
+    hs = cfg.horizontal_scale
+    xs = np.linspace(x0, x1, max(2, round((x1 - x0) / hs) + 1))
+    ys = np.linspace(y0, y1, max(2, round((y1 - y0) / hs) + 1))
+    ix = np.clip((xs / hs).astype(int), 0, rough.shape[0] - 1)
+    iy = np.clip((ys / hs).astype(int), 0, rough.shape[1] - 1)
+    xx, yy = np.meshgrid(xs, ys, indexing="ij")
+    top = np.stack([xx, yy, rough[np.ix_(ix, iy)] * cfg.vertical_scale], -1).reshape(-1, 3)
+    idx = np.arange(len(xs) * len(ys)).reshape(len(xs), len(ys))
+    a, b, c, d = idx[:-1, :-1].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel(), idx[:-1, 1:].ravel()
+    faces = [np.stack([a, b, c], 1), np.stack([a, c, d], 1)]
+    # sides: the closed boundary loop of the top, joined to a copy of it at the floor
+    ring = np.concatenate([idx[:, 0], idx[-1, 1:], idx[-2::-1, -1], idx[0, -2:0:-1]])
+    bottom = top[ring] * [1.0, 1.0, 0.0] + [0.0, 0.0, floor]
+    r, r_next = ring, np.roll(ring, -1)
+    b = len(top) + np.arange(len(ring))
+    b_next = np.roll(b, -1)
+    faces += [np.stack([r, b, b_next], 1), np.stack([r, b_next, r_next], 1)]
+    return trimesh.Trimesh(np.concatenate([top, bottom]), np.concatenate(faces))
+
+
+def _gap_tile(difficulty: float, cfg: WMPTerrainCfg) -> tuple[list[trimesh.Trimesh], np.ndarray]:
+    """WMP ``gap_terrain`` layout with exact gap widths from ``cfg.gap_range`` (linear over the levels).
+
+    The 1-2 m wide strip is three rough platforms over a floor 5 m down (WMP's -1000 height): the start platform,
+    WMP's 3 m middle platform at x = 3-6 m (the spawn area) and the end platform up to the tile edge, separated by
+    gaps of the level's width, with one more gap at the tile start. Built as meshes rather than a height field, so
+    the gaps are not rounded to the 0.1 m grid (where the slope-threshold walls also make each gap one cell wider).
+    """
+    level = min(cfg.num_levels - 1, int(difficulty * cfg.num_levels))
+    low, high = cfg.gap_range
+    gap = low + (high - low) * level / max(cfg.num_levels - 1, 1)
+    length, width = cfg.size
+    hs, floor = cfg.horizontal_scale, -1000 * cfg.vertical_scale
+    rough = np.zeros((round(length / hs), round(width / hs)), np.int16)
+    random_uniform(rough, cfg)
+    half_width = (1 + 1.0 * np.random.random()) / 2
+    y0, y1 = width / 2 - half_width, width / 2 + half_width
+    middle = (length / 2 - 1.0, length / 2 + 2.0)
+    if middle[0] - 2 * gap <= 0 or middle[1] + gap >= length:
+        raise ValueError(f"Gap of {gap} m does not fit the {length} m WMP gap tile.")
+    meshes = [
+        _box((length, width, 1.0), (length / 2, width / 2, floor - 0.5)),
+        _platform(gap, middle[0] - gap, y0, y1, rough, cfg, floor),
+        _platform(*middle, y0, y1, rough, cfg, floor),
+        _platform(middle[1] + gap, length, y0, y1, rough, cfg, floor),
+    ]
+    # spawn height: highest point of the strip within 1 m of the tile centre (as the height-field wrapper does)
+    x_c, y_c = slice(round((length / 2 - 1) / hs), round((length / 2 + 1) / hs)), slice(
+        max(round((width / 2 - 1) / hs), int(y0 / hs)), min(round((width / 2 + 1) / hs), int(y1 / hs) + 1)
+    )
+    origin = np.array([length / 2, width / 2, rough[x_c, y_c].max() * cfg.vertical_scale])
+    return meshes, origin
+
+
 @height_field_to_mesh
 def _wmp_height_field(difficulty: float, cfg: WMPTerrainCfg) -> np.ndarray:
     d = _level(difficulty, cfg)
@@ -154,6 +213,8 @@ def _box(size, center) -> trimesh.Trimesh:
 
 def wmp_terrain(difficulty: float, cfg: WMPTerrainCfg) -> tuple[list[trimesh.Trimesh], np.ndarray]:
     """One WMP ``a1_amp`` tile: the height field plus the tilt/crawl boxes."""
+    if cfg.kind == "gap" and cfg.gap_range is not None:
+        return _gap_tile(difficulty, cfg)
     meshes, origin = _wmp_height_field(difficulty, cfg)
     d = _level(difficulty, cfg)
     length, width = cfg.size
@@ -180,15 +241,22 @@ class WMPTerrainCfg(HfTerrainBaseCfg):
     kind: str = "rough_flat"
     num_levels: int = 10
     """Number of curriculum rows; the difficulty is snapped to ``row / num_levels`` as in WMP."""
+    gap_range: tuple[float, float] | None = None
+    """Gap tiles only: (first-level, last-level) gap width (m), linear over the levels and exact (see
+    :func:`_gap_tile`). ``None`` keeps WMP's ``1.0 * difficulty`` height-field gaps."""
 
 
 def wmp_terrain_cfg(
-    num_rows: int = 10, num_cols: int = 20, proportions: dict[str, float] | None = None
+    num_rows: int = 10,
+    num_cols: int = 20,
+    proportions: dict[str, float] | None = None,
+    gap_range: tuple[float, float] | None = None,
 ) -> TerrainGeneratorCfg:
     """WMP ``a1_amp`` terrain generator: 8 x 8 m tiles, trimesh with a 0.75 slope threshold, 25 m border.
 
     ``proportions`` maps terrain kinds (keys of :data:`TERRAIN_PROPORTIONS`) to their share of the columns (normalized
-    by the generator); default: WMP's :data:`TERRAIN_PROPORTIONS`.
+    by the generator); default: WMP's :data:`TERRAIN_PROPORTIONS`. ``gap_range`` sets the gap widths of the gap tiles
+    (see :attr:`WMPTerrainCfg.gap_range`).
     """
     proportions = TERRAIN_PROPORTIONS if proportions is None else proportions
     unknown = set(proportions) - set(TERRAIN_PROPORTIONS)
@@ -206,7 +274,7 @@ def wmp_terrain_cfg(
         curriculum=True,
         use_cache=False,
         sub_terrains={
-            name: WMPTerrainCfg(kind=name, proportion=float(p), num_levels=num_rows)
+            name: WMPTerrainCfg(kind=name, proportion=float(p), num_levels=num_rows, gap_range=gap_range)
             for name, p in proportions.items()
         },
     )
