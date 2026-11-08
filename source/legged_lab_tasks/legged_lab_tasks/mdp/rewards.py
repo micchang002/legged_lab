@@ -130,6 +130,29 @@ def joint_deviation_l2(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg = Scene
     return torch.sum(torch.square(angle), dim=1)
 
 
+class ActionSmoothness(ManagerTermBase):
+    r"""Penalize the second difference of the actions, :math:`\lVert a_t - 2 a_{t-1} + a_{t-2} \rVert^2` (the
+    "smoothness" term of DreamWaQ and the legged parkour works).
+
+    :func:`isaaclab.envs.mdp.action_rate_l2` penalizes the first difference; this term penalizes its change, i.e.
+    jerky actions. The action manager keeps only :math:`a_t` and :math:`a_{t-1}`, so the term stores :math:`a_{t-2}`;
+    it is zeroed on reset, as the action manager zeroes its actions.
+    """
+
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        self._prev_prev_action = torch.zeros_like(env.action_manager.prev_action)
+
+    def reset(self, env_ids: torch.Tensor | None = None):
+        self._prev_prev_action[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(self, env: ManagerBasedRLEnv) -> torch.Tensor:
+        action, prev_action = env.action_manager.action, env.action_manager.prev_action
+        smoothness = torch.sum(torch.square(action - 2 * prev_action + self._prev_prev_action), dim=1)
+        self._prev_prev_action[:] = prev_action
+        return smoothness
+
+
 def base_height_l2_clipped(
     env: ManagerBasedRLEnv,
     target_height: float,

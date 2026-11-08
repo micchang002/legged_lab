@@ -24,6 +24,7 @@ from .events import (  # noqa: F401
 )
 from .observations import DepthFrameUpdated, DepthImage, one_step_obs  # noqa: F401
 from .rewards import (  # noqa: F401
+    ActionSmoothness,
     FeetBelowGap,
     FeetEdge,
     GaitReward,
