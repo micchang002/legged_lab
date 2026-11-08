@@ -88,3 +88,17 @@ class H2TrackFlashStepDanceRunnerCfg_PLAY(H2TrackFlatRunnerCfg_PLAY):
     def __post_init__(self):
         super().__post_init__()
         use_clip(self, "flash_step_dance")
+
+
+@configclass
+class H2TrackScreencast1038RunnerCfg(H2TrackFlatRunnerCfg):
+    def __post_init__(self):
+        super().__post_init__()
+        use_clip(self, "screencast_1038")
+
+
+@configclass
+class H2TrackScreencast1038RunnerCfg_PLAY(H2TrackFlatRunnerCfg_PLAY):
+    def __post_init__(self):
+        super().__post_init__()
+        use_clip(self, "screencast_1038")

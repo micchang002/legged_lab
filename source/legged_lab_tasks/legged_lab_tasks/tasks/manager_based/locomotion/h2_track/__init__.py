@@ -51,3 +51,23 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_track_cfg:H2TrackFlashStepDanceRunnerCfg_PLAY",
     },
 )
+
+gym.register(
+    id="Isaac-Tracking-Flat-Unitree-H2-Screencast1038-v0",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackScreencast1038EnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_track_cfg:H2TrackScreencast1038RunnerCfg",
+    },
+)
+
+gym.register(
+    id="Isaac-Tracking-Flat-Unitree-H2-Screencast1038-Play-v0",
+    entry_point="legged_lab_tasks.amp.env:ConditionalAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.track_env_cfg:H2TrackScreencast1038EnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_track_cfg:H2TrackScreencast1038RunnerCfg_PLAY",
+    },
+)

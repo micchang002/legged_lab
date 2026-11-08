@@ -441,3 +441,19 @@ class H2TrackFlashStepDanceEnvCfg_PLAY(H2TrackFlatEnvCfg_PLAY):
     def __post_init__(self):
         super().__post_init__()
         use_clip(self, "flash_step_dance")
+
+
+@configclass
+class H2TrackScreencast1038EnvCfg(H2TrackFlatEnvCfg):
+    """H2 tracking of ``screencast_1038``."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        use_clip(self, "screencast_1038")
+
+
+@configclass
+class H2TrackScreencast1038EnvCfg_PLAY(H2TrackFlatEnvCfg_PLAY):
+    def __post_init__(self):
+        super().__post_init__()
+        use_clip(self, "screencast_1038")
