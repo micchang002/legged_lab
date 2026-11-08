@@ -82,10 +82,42 @@ python scripts/demos/replay_h2_reference_motion.py --csv <clip.csv>             
 python -m pytest source/legged_lab_tasks/test source/rsl_rl/tests
 ```
 
+## SuperMimic
+
+`scripts/supermimic/` trains policies with SuperMimic (arXiv 2610.28480): a differentiable world model fit to the
+simulator's transitions, and a policy trained by backpropagation through imagined rollouts, with the task's reward,
+observation and termination written as analytic heads. It is ported from
+[supermimic_vibed](https://github.com/zita-ch/supermimic_vibed) (MIT, Chong Zhang).
+
+| Task | Train | Play | Check the analytic heads |
+| --- | --- | --- | --- |
+| `h2_track` | `train.py` (`--clip`) | `play.py` | `check_mdp.py` |
+| `h2_him` | `train_h2_him.py` (`--terrain wmp\|h1`) | `play_h2_him.py` | `check_h2_him_mdp.py` (`--terrain`) |
+| `a1_parkour` | `train_a1_him.py` (`--amp_coef` > 0 adds the AMP style reward) | `play_a1_him.py` | `check_a1_him_mdp.py` |
+
+Run from the project root with `python -u` so the progress prints appear as they happen; runs are written to
+`logs/supermimic/<experiment>/<date_time>/` (a checkpoint every 2000 iterations, and `last.pt`):
+
+```bash
+python -u scripts/supermimic/train_a1_him.py --headless --amp_coef 1.0 --experiment a1_him_amp
+python -u scripts/supermimic/play_a1_him.py --checkpoint logs/supermimic/a1_him_amp/<date_time>/last.pt
+python -u scripts/supermimic/check_a1_him_mdp.py --headless
+```
+
+- Resume training with `--resume <checkpoint>`.
+- The play scripts use the task's play configuration with the deterministic policy, and report the fraction of envs
+  that reach the timeout (or the end of the clip), the termination causes and the mean reward terms. `--video`
+  (locomotion tasks) records the first episode of env `--video_env` to `<checkpoint>_env<video_env>.mp4`.
+- The check scripts step the environment with random actions and compare the analytic heads with the environment's
+  observation, reward, termination and contact sensor.
+- `plot_vs_ppo.py --supermimic <run> --ppo <run>` plots an `h2_track` SuperMimic run against a PPO run of the same
+  task, to `<supermimic run>/vs_ppo.png`.
+
 ## Layout
 
 ```text
 scripts/rsl_rl/          train.py, play.py
+scripts/supermimic/      SuperMimic train / play / check scripts per task, plot_vs_ppo.py
 scripts/tools/           h2_csv_to_npz.py (H2 tracking reference .npz)
 scripts/demos/           replay_h2_reference_motion.py
 source/rsl_rl/           rsl_rl with the HIM / AMP algorithms (see below)
@@ -94,6 +126,8 @@ source/legged_lab_tasks/
     amp/                 AMP: reference motion libraries, discriminators, AMPEnv / ConditionalAMPEnv
     rl/                  AMPHIMPPO / ConditionalAMPHIMPPO and the HIM actor + AMP runner configs
     mdp/                 Isaac Lab velocity terms + the terms used by several tasks (rewards, depth camera, ...)
+    supermimic/          SuperMimic: world model, policy, critic, replay buffer, torch FK, and the analytic heads
+                         of h2_track (mdp.py), h2_him (locomotion.py) and a1_parkour (a1_locomotion.py)
     terrains/            WMP a1_amp terrain curriculum (Go2, A1) and its height-field helpers
     assets/              H2_CFG
     data/                robot USD and reference motions (sources and licenses in its README)
@@ -105,6 +139,7 @@ source/legged_lab_tasks/
                          and use legged_lab_tasks.mdp directly)
   test/
 logs/rsl_rl/<experiment>/                      training runs (git-ignored)
+logs/supermimic/<experiment>/                  SuperMimic training runs (git-ignored)
 ```
 
 Shared code lives in the package-level modules above, and each task's configuration is written out in full. The
@@ -133,3 +168,33 @@ BSD-3-Clause, see [LICENSE](LICENSE). The vendored rsl_rl and the data have thei
 pip install pre-commit
 pre-commit run --all-files
 ```
+
+## Training log
+
+One row per run, with the run folder's date; iterations are the last saved checkpoint. Add the comments after
+evaluating the policy.
+
+| Date | Trainer | Experiment | Run | Iterations | Comments |
+| --- | --- | --- | --- | --- | --- |
+| 2026-06-07 | rsl_rl | `h2_him_rough` | `2026-06-07_15-30-35` | 600 | |
+| 2026-06-07 | rsl_rl | `h2_him_rough` | `2026-06-07_16-01-16` | 3000 | |
+| 2026-06-07 | rsl_rl | `h2_him_rough` | `2026-06-07_20-24-14` | 3000 | |
+| 2026-09-28 | rsl_rl | `go2_him_rough` | `2026-09-28_17-21-17` | 6000 | |
+| 2026-09-30 | rsl_rl | `a1_him_rough` | `2026-09-30_02-17-53` | 10900 | |
+| 2026-10-10 | rsl_rl | `h2_him_rough` | `2026-10-10_14-37-09` | 1500 | |
+| 2026-10-11 | rsl_rl | `h2_him_rough_h1_terrain` | `2026-10-11_11-27-45` | 2500 | |
+| 2026-10-11 | rsl_rl | `h2_him_rough_h1_terrain` | `2026-10-11_14-20-02` | 2500 | |
+| 2026-10-11 | rsl_rl | `h2_track_flash_step` | `2026-10-11_16-03-49` | 4500 | |
+| 2026-10-11 | rsl_rl | `h2_track_flash_step` | `2026-10-11_16-26-48` | 1000 | |
+| 2026-10-11 | rsl_rl | `h2_track_flash_step_dance` | `2026-10-11_18-56-27` | 5500 | |
+| 2026-10-26 | rsl_rl | `a1_him_rough` | `2026-10-26_16-26-08` | 4400 | |
+| 2026-10-26 | rsl_rl | `a1_him_rough` | `2026-10-26_17-29-04` | 12800 | |
+| 2026-10-29 | rsl_rl | `a1_him_rough` | `2026-10-29_20-53-13` | 3000 | |
+| 2026-10-30 | rsl_rl | `a1_him_rough` | `2026-10-30_08-38-13` | 9000 | |
+| 2026-10-30 | supermimic | `h2_track_flash_step` | `2026-10-30_20-36-38` | 2000 | |
+| 2026-10-30 | supermimic | `h2_track_screencast_1038` | `2026-10-30_23-04-28` | 2000 | |
+| 2026-10-31 | supermimic | `h2_him_rough` | `2026-10-31_19-06-17` | 20000 | |
+| 2026-11-01 | supermimic | `h2_him_rough_h1_terrain` | `2026-11-01_02-58-02` | 14000 | |
+| 2026-11-01 | supermimic | `a1_him_rough` | `2026-11-01_11-44-00` | 8000 | |
+| 2026-11-01 | supermimic | `a1_him_amp` | `2026-11-01_15-14-33` | 6000 | First SuperMimic + AMP try, stopped at 6650 (last ckpt 6000), 1.85 h. Same args as 19-29-59 but my own style formula coef*dt/(1+0.25(d-1)^2) (2-2.7x flatter than a1_parkour), 1 D update/iter (half a1_parkour's rate), critic 256-128, no WM contact head. Train @4.6-6.6k: terrain 4.6, timeout 34% / base_contact 45% / fallen 21%, vel err xy 0.21 yaw 0.20. Analysis: D not saturated; clips mix trot+pronk at fixed speeds so the policy blends gaits; style ~8% of actor grad. Superseded by 19-29-59. Eval: |
+| 2026-11-01 | supermimic | `a1_him_amp` | `2026-11-01_19-29-59` | 20000 | SuperMimic + AMP (coef 1.0, a1_parkour style formula and D rate, D lr 1e-4), critic 512-256-128, WM base-contact head; 6.6 h. Train @18-20k: terrain 5.7, timeout 66% / base_contact 22% / fallen 12%, vel err xy 0.23 yaw 0.26; imagined survival 0.98 vs real 0.66, contact head recall 28%. Eval: |
